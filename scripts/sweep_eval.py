@@ -9,9 +9,16 @@ compass sectors around the ignition, and the centroid offset of the simulated fi
 observed one. A run that reaches the grid edge is scored anyway and flagged (unlike the
 calibration, which rejects it), so a sweep can still rank configurations that are too fast.
 
-When the region has a per-cell HRRR wind field (``wind_field.npz``, WP 3.4) it is used, with
-``--wind-scale`` and ``--wind-dir-offset`` applied to every cell as well; ``--no-wind-field``
-falls back to the single-point (centroid) wind of ``weather.yaml``.
+The wind input is ``--wind`` (default: ``wind`` of ``configs/calibration.yaml``):
+``field``, the per-cell HRRR wind field (``wind_field.npz``, WP 3.4) when the region has one,
+with ``--wind-scale`` and ``--wind-dir-offset`` applied to every cell as well; ``centroid``
+(alias ``--no-wind-field``), the single-point wind of ``weather.yaml``, sampled at the grid
+centroid; ``ignition``, the field's wind at the ignition cell, hour by hour, over the whole grid.
+
+The window is the region's calibration window (``window_for`` of the calibration settings)
+unless ``--window-hours`` is given. A region without daily perimeters (fire B) is scored against
+its final perimeter when the settings opt it in (``final_perimeter_target``) or with
+``--final-perimeter``, as the calibration would score it.
 
 Examples (fire A must be built: ``scripts/download_data.py lake_2024 --observations``):
 
@@ -24,8 +31,11 @@ Examples (fire A must be built: ``scripts/download_data.py lake_2024 --observati
     uv run --extra fast --extra geo python scripts/sweep_eval.py lake_2024 \\
         --edit rothermel.yaml:crown_ratio.value=0.6 --edit breach.yaml:min_intensity_mw_m.value=0.09
 
-    uv run --extra fast --extra geo python scripts/sweep_eval.py lake_2024 --no-wind-field \\
+    uv run --extra fast --extra geo python scripts/sweep_eval.py lake_2024 --wind centroid \\
         --param lb_scale=1.0 --multipliers 0.383,1.0 --out runs/sweep/point.json
+
+    uv run --extra fast --extra geo python scripts/sweep_eval.py silverado_2020 --wind ignition \\
+        --param lb_scale=1.0 --multipliers 0.383,1.0 --out runs/sweep/b_ignition.json
 """
 
 from __future__ import annotations
@@ -41,7 +51,7 @@ from typing import Any
 
 import numpy as np
 
-from wildfire_sim.calibration import load_calibration_settings, observed_target, real_fire
+from wildfire_sim.calibration import WIND_MODES, load_calibration_settings, observed_target, real_fire
 from wildfire_sim.config import ScenarioConfig
 from wildfire_sim.grid import Grid
 from wildfire_sim.metrics import burned_area_ha, sorensen
@@ -146,6 +156,30 @@ def centroid_offset_m(sim: np.ndarray, obs: np.ndarray, dx: float) -> dict[str, 
     return {"east_m": (cs - co) * dx, "north_m": -(rs - ro) * dx}
 
 
+def ignition_wind(
+    config: ScenarioConfig, wind: WindFieldSeries | None, cell: tuple[int, ...], t0: float, t1: float
+) -> list[dict[str, float]]:
+    """The wind the run sees at the ignition cell, per breakpoint from the hour in force at ``t0`` to ``t1``.
+
+    Rows of ``hours_after_ignition`` (h), ``speed_m_s`` and ``from_deg`` (after the sweep's
+    transforms): the field at the cell when the run has one, else the single-point series.
+    """
+    if wind is not None:
+        speed, direction = wind.at_cell(int(cell[0]), int(cell[1]))
+        times = wind.times_s
+    else:
+        series = config.weather.series
+        times = np.array([p.time_s for p in series])
+        speed = np.array([p.wind_speed for p in series])
+        direction = np.array([p.wind_direction for p in series])
+    k0 = max(int(np.searchsorted(times, t0, side="right")) - 1, 0)
+    return [
+        {"hours_after_ignition": (float(t) - t0) / 3600.0, "speed_m_s": float(v), "from_deg": float(d)}
+        for t, v, d in zip(times[k0:], speed[k0:], direction[k0:], strict=True)
+        if t <= t1
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("region")
@@ -160,8 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wind-scale", type=float, default=1.0)
     ap.add_argument("--wind-dir-offset", type=float, default=0.0, help="degrees added to the 'from' direction")
     ap.add_argument("--wind-dir-fixed", type=float, default=None, help="replace every hour's 'from' direction")
+    ap.add_argument("--wind", choices=WIND_MODES, help="wind input (default: configs/calibration.yaml wind)")
+    ap.add_argument("--no-wind-field", action="store_true", help="alias of --wind centroid")
     ap.add_argument(
-        "--no-wind-field", action="store_true", help="use the single-point (centroid) wind even if a field is built"
+        "--final-perimeter", action="store_true", help="score a fire without daily perimeters against its final one"
     )
     ap.add_argument("--dead-moisture-scale", type=float, default=1.0)
     ap.add_argument("--live-herb", type=float, default=None, help="fraction, replaces every hour")
@@ -178,8 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--save-masks", action="store_true", help="also save burned masks beside the JSON (npz)")
     args = ap.parse_args(argv)
 
+    if args.no_wind_field and args.wind not in (None, "centroid"):
+        ap.error(f"--no-wind-field is --wind centroid; it contradicts --wind {args.wind}")
     settings = load_calibration_settings()
-    hours = args.window_hours if args.window_hours is not None else settings.window_hours.value
+    mode = "centroid" if args.no_wind_field else (args.wind or settings.wind.value)
+    hours = args.window_hours if args.window_hours is not None else settings.window_for(args.region)
     weights = settings.weights
     seeds = settings.seeds(args.seeds)
     multipliers = [float(x) for x in args.multipliers.split(",") if x]
@@ -195,14 +234,15 @@ def main(argv: list[str] | None = None) -> int:
             cache_root=args.cache_root,
             dt_s=args.dt,
             rule=args.rule,
-            wind_field=not args.no_wind_field,
+            wind=mode,
         )
-        target = observed_target(fire, settings.footprint_m.value)
+        final_ok = args.final_perimeter or settings.final_perimeter_ok(args.region)
+        target = observed_target(fire, settings.footprint_m.value, final_perimeter_ok=final_ok)
         config = transform_weather(fire.config, args)
         wind: WindFieldSeries | None = wind_field_for(config)
         if wind is not None:
             if args.wind_dir_fixed is not None:
-                raise SystemExit("--wind-dir-fixed applies to the single-point wind: add --no-wind-field")
+                raise SystemExit("--wind-dir-fixed applies to a single-point wind: add --wind centroid or ignition")
             wind = wind.perturbed(args.wind_scale, args.wind_dir_offset)
         data = config.model_dump()
         if args.stencil is not None:
@@ -212,12 +252,13 @@ def main(argv: list[str] | None = None) -> int:
         config = ScenarioConfig.model_validate(data)
         grid = transform_grid(fire.grid, args)
         ignition = tuple(config.ignition.cells[0])
+        wind_at_ignition = ignition_wind(config, wind, ignition, target.ignition_s, target.window_end_s)
         obs_ha = float(burned_area_ha(target.observed, dx=grid.dx))
 
         print(
             f"{args.region}: {grid.shape[0]} x {grid.shape[1]} cells, window {hours:g} h, observed {obs_ha:.0f} ha, "
             f"{len(target.detections)} detections, seeds {list(seeds)}, multipliers {multipliers}, "
-            f"wind {'single point' if wind is None else 'field ' + str(wind.path)}",
+            f"wind {fire.wind}{'' if wind is None else ' ' + str(wind.path)}; target {target.description}",
             flush=True,
         )
         records: list[dict[str, Any]] = []
@@ -280,7 +321,10 @@ def main(argv: list[str] | None = None) -> int:
         "seeds": list(seeds),
         "params": params,
         "edits": edits,
+        "wind": fire.wind,
+        "target": target.description,
         "wind_field": None if wind is None else wind.provenance(),
+        "wind_at_ignition_cell": wind_at_ignition,
         "observed_ha": obs_ha,
         "n_detections": len(target.detections),
         "observed_sectors": {k: v["observed_cells"] for k, v in records[0]["runs"][0]["sectors"].items()},

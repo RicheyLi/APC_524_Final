@@ -20,6 +20,12 @@ Writes, under ``--out`` (default ``docs/img/validation/``), with the prefix ``<r
 * ``_surface.csv``: the objective surface of the calibration (not for a placeholder);
 * figures ``_burn_probability.png``, ``_arrival.png``, ``_convergence.png``, ``_surface.png``.
 
+The wind input (``--wind field|centroid|ignition``, :data:`wildfire_sim.calibration.WIND_MODES`)
+defaults to the one the parameters were calibrated with. A test fire (role B) is refused
+parameters fitted on it unless ``--in-sample`` is given (a joint fit), and the summary says
+whether the run is in-sample or a transfer; ``--tag`` keeps the outputs of several parameter
+files apart.
+
 Every output says whether the parameters were ``calibrated``, ``placeholder`` or ``synthetic``;
 anything but ``calibrated`` is printed as a warning and stamped on every figure. The exit code is
 1 if the region is not built, the parameters do not fit, or every run reached the grid edge.
@@ -32,6 +38,15 @@ Modes::
     # the Alexandridis rule, with a calibration of it on fire A
     uv run --extra fast --extra geo python scripts/validate.py lake_2024 --rule alexandridis \\
         --calibrated configs/calibrated_alexandridis.yaml
+    # transferable calibration (WP 3.5): each fire with the joint fit, and with the other fire's fit
+    uv run --extra fast --extra geo python scripts/validate.py lake_2024 --workers 8 \
+        --calibrated configs/calibrated_lake_2024_silverado_2020.yaml --tag joint
+    uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --workers 8 --in-sample \
+        --calibrated configs/calibrated_lake_2024_silverado_2020.yaml --tag joint
+    uv run --extra fast --extra geo python scripts/validate.py lake_2024 --workers 8 \
+        --calibrated configs/calibrated_silverado_2020.yaml --tag transfer
+    uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --workers 8 \
+        --calibrated configs/calibrated.yaml --tag transfer
     # the two rules side by side, from their summaries
     uv run python scripts/validate.py --compare docs/img/validation/lake_2024_rothermel_summary.json \\
         docs/img/validation/lake_2024_alexandridis_summary.json
@@ -61,7 +76,13 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from wildfire_sim import __version__
-from wildfire_sim.calibration import CalibratedParams, load_calibrated, load_calibration_settings, real_fire
+from wildfire_sim.calibration import (
+    WIND_MODES,
+    CalibratedParams,
+    load_calibrated,
+    load_calibration_settings,
+    real_fire,
+)
 from wildfire_sim.calibration import synthetic_target as make_synthetic_target
 from wildfire_sim.config import ScenarioConfig, WeatherConfig, configs_dir, load_scenario, load_yaml
 from wildfire_sim.data import build_grid
@@ -582,8 +603,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dt", type=float, help="time step, s (default from configs/validation.yaml)")
     ap.add_argument("--cache-root", type=Path, default=Path("data") / "cache")
     ap.add_argument(
-        "--no-wind-field", action="store_true", help="region: single-point wind even if the HRRR wind field is built"
+        "--wind",
+        choices=WIND_MODES,
+        help="region: wind input (default: the one the parameters were calibrated with, else field)",
     )
+    ap.add_argument("--no-wind-field", action="store_true", help="region: alias of --wind centroid")
+    ap.add_argument(
+        "--in-sample",
+        action="store_true",
+        help="allow a test fire (role B) with parameters fitted on it, e.g. a joint fit; labelled in-sample",
+    )
+    ap.add_argument("--tag", help="suffix of the output prefix, e.g. joint or transfer (default none)")
     ap.add_argument("--settings", type=Path, help="validation settings (default configs/validation.yaml)")
     ap.add_argument("--out", type=Path, default=OUT, help="output directory")
     args = ap.parse_args(argv)
@@ -591,6 +621,12 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("give exactly one of a region, --synthetic SCENARIO or --compare SUMMARY SUMMARY")
     if args.synthetic is None and (args.truth or args.weather):
         ap.error("--truth and --weather apply to --synthetic only")
+    if args.no_wind_field and args.wind not in (None, "centroid"):
+        ap.error(f"--no-wind-field is --wind centroid; it contradicts --wind {args.wind}")
+    if args.region is None and (args.wind or args.no_wind_field or args.in_sample):
+        ap.error("--wind, --no-wind-field and --in-sample apply to a region only")
+    if args.tag is not None and not re.fullmatch(r"[A-Za-z0-9_.-]+", args.tag):
+        ap.error("--tag takes letters, digits, '_', '.' and '-' only")
     if args.compare is not None:
         return compare(args.compare, args.out)
     if (args.runs is not None and args.runs < 1) or args.workers < 1:
@@ -612,6 +648,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     role: str | None = None
+    wind: str | None = None
+    in_sample = False
     observed: Observed
     if args.synthetic is not None:
         if args.window_hours is None:
@@ -656,20 +694,28 @@ def main(argv: list[str] | None = None) -> int:
         role = regions[name].role
         if name not in settings.window_hours and args.window_hours is None:
             ap.error(f"no window_hours for {name} in the settings: give --window-hours")
-        problem = parameter_problem(record, calibrated_path, rule, name if role == "B" else None)
+        in_sample = name in params.fitted_on
+        problem = parameter_problem(record, calibrated_path, rule, name if role == "B" and not args.in_sample else None)
         if problem:
             print(f"validation failed: {problem}", file=sys.stderr)
             return 1
         hours = settings.window_hours[name].value if args.window_hours is None else args.window_hours
         dt_s = float(settings.dt_s.value) if args.dt is None else args.dt
-        try:
-            fire = real_fire(
-                name, hours, cache_root=args.cache_root, dt_s=dt_s, rule=rule, wind_field=not args.no_wind_field
+        recorded = None if record.provenance is None else record.provenance.wind
+        requested = "centroid" if args.no_wind_field else args.wind
+        mode = requested or recorded or "field"
+        if requested is not None and recorded is not None and requested != recorded:
+            print(
+                f"WARNING: the parameters were calibrated with the {recorded} wind; this run uses the {requested} wind",
+                file=sys.stderr,
             )
+        try:
+            fire = real_fire(name, hours, cache_root=args.cache_root, dt_s=dt_s, rule=rule, wind=mode)
         except FileNotFoundError as exc:
             print(exc)
             return 1
         config = fire.config
+        wind = fire.wind
         observed = observed_fire(fire, footprint)
 
     config = settings.with_ensemble(record.apply(config), n_runs)
@@ -683,19 +729,24 @@ def main(argv: list[str] | None = None) -> int:
     if observed.synthetic:
         print(f"WARNING: {SYNTHETIC_STAMP}", file=sys.stderr)
     retune = None
-    if role == "B":
+    fitted = ", ".join(params.fitted_on) or "nothing"
+    if role == "B" and in_sample:
+        retune = f"in-sample: the parameters of {calibrated_path} were fitted on {fitted}, including {name}"
+        print(retune)
+    elif role == "B":
         retune = (
             f"fire B is run with the parameters of {calibrated_path} unchanged (calibrated on: "
             f"{params.calibrated_on}); nothing is tuned"
         )
         print(retune)
-    elif role == "A" and params.status == "calibrated" and not str(params.calibrated_on).startswith(f"region {name},"):
+    elif role == "A" and params.status == "calibrated" and not in_sample:
+        retune = f"transfer: the parameters of {calibrated_path} were fitted on {fitted}, not on {name}"
         print(
             f"WARNING: fire A's parameters were calibrated on {params.calibrated_on!r}, not on {name}", file=sys.stderr
         )
     for note in observed.notes:
         print(f"note: {note}")
-    prefix = f"{name}_{rule}"
+    prefix = f"{name}_{rule}" if args.tag is None else f"{name}_{rule}_{args.tag}"
     print(
         f"{observed.description}: rule {rule} ({params.status} parameters {params.params}), {config.engine} engine, "
         f"{n_runs} runs, {len(observed.detections)} detections"
@@ -766,6 +817,7 @@ def main(argv: list[str] | None = None) -> int:
             "description": observed.description,
             "region": None if observed.synthetic else name,
             "role": role,
+            "wind": wind,
             "window_hours": observed.window_hours,
             "ignition_s": observed.ignition_s,
             "window_end_s": observed.window_end_s,
@@ -778,7 +830,7 @@ def main(argv: list[str] | None = None) -> int:
             "final_label": observed.final_label,
             "notes": list(observed.notes),
         },
-        "parameters": {**params.__dict__, "retuned": False, "note": retune},
+        "parameters": {**params.__dict__, "retuned": False, "in_sample": in_sample, "note": retune},
         "ensemble": {
             "n_runs": n_runs,
             "base_seed": base_seed,
