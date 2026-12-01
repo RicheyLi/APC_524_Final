@@ -1,0 +1,14 @@
+metric,comparison,statistic,value,lower,upper,n_runs,units,note
+runs_reaching_edge,grid edge,count,0,nan,nan,200,runs,"lower bounds on their fires, left out of every other row; milestone M2 requires 0"
+jaccard,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.443408,nan,nan,200,dimensionless,"includes suppression, which the runs do not have"
+jaccard,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.422844,0.415778,0.42972,200,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.614391,nan,nan,200,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.59247,0.584953,0.599704,200,dimensionless,"includes suppression, which the runs do not have"
+arrival_inside_fraction,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",0.125651,0.116745,0.134818,200,fraction,
+arrival_error_median,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",17.2488,16.0582,18.4058,200,h,
+arrival_error_mean,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",21.3539,20.8839,21.8217,200,h,
+burned_area,runs inside the grid,"mean, Student-t interval",4043.01,3941.22,4144.8,200,ha,
+runs_for_precision,"burned area, half-width <= 0.05 of the mean",count,53,nan,nan,200,runs,enough
+lb_capped_cell_hours,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",7313.44,6921.35,7723.23,200,cell-h,
+runs_capped_fraction,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",1,1,1,200,fraction,
+breaches,breaks (WP 2.9),"mean over runs, bootstrap interval",533.18,512.34,554.906,200,breaks,
