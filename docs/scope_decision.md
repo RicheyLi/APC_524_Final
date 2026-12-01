@@ -4,6 +4,36 @@
 parameter sweep and WP 3.4; revised the same day with the two goals below. The evidence is in
 [root_cause_fire_a.md](root_cause_fire_a.md).
 
+> **Outcome (WP 3.5, 2026-12-01).** The plan below was screened on both fires
+> ([screening_wp35.md](screening_wp35.md)) and carried out in a reduced form; what was decided
+> differs from it as follows.
+>
+> - **No per-fire fitted corrections.** The wind-direction offset S1 was not built: the
+>   data rule behind it (the HRRR wind at the ignition cell, which turns fire A's head by the
+>   +20 deg of section 4.2 without typing or fitting an angle) was implemented and screened
+>   instead, and **rejected** because it lowered fire B's Jaccard by 0.014-0.021 (more than one
+>   standard error) while raising fire A's. The `centroid` wind is kept for both fires (D6, by
+>   fit). S4 (break factor) was not pursued.
+> - **D1: the 27.5 h window was not adopted.** With the multiplier refitted on it, it scored
+>   lower on both targets it does not change (fire B 0.442 against 0.461; fire A's 48.1 h
+>   perimeter 0.410 against 0.460). Fire A stays at 48.5 h.
+> - **D3 adopted** (weights 0.75 / 0.25). `lb_scale` is held at Anderson's (1983) 1.0 rather
+>   than fitted. Kernel shape 20 (section 4.2) was rejected on lattice grounds
+>   ([lattice_study.md](lattice_study.md) sections 2 and 4: shape 20 runs elongated heads 10-20 %
+>   slow).
+> - **D4: one joint calibration plus leave-one-out**, instead of one calibration per fire:
+>   `ros_multiplier` fitted on both fires at once (0.374), and on each alone (fire A 0.355, fire
+>   B 0.405) for the transfer test ([calibration.md](calibration.md), *Joint calibration*).
+> - **Headline** (200-run ensembles, [validation.md](validation.md) section 11.5): mean Jaccard
+>   on fire A 0.397 -> **0.429** (48.1 h perimeter), on fire B 0.417 -> **0.426** (final
+>   perimeter, in-sample, within the interval); runs at the grid edge 19 -> 4 and 24 -> 1;
+>   fire A's burned area 1.79 -> 1.33 times the observed; median arrival errors up by about
+>   2.5 h. Each fire's own fit, transferred, scores the other fire a little below the joint
+>   fit (fire A's fit on fire B 0.423, 0.003 lower paired; fire B's on fire A 0.418, 0.014
+>   lower) and at least as well as the WP 3.1 fit. The deficit of section 5 remains, and the 0.60 of
+>   section 4.5 (one run, fire A's first burning period only) was not reached on the 48.1 h
+>   target.
+
 **Goals for the rest of Phase 3:**
 
 1. **Acknowledge the limitation.** The wind speed at the fire, at the scale the terrain shapes

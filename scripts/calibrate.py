@@ -30,9 +30,12 @@ Usage::
 
     uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024
     uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024 silverado_2020 \\
-        --wind ignition --out configs/calibrated_joint.yaml
-    uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024 silverado_2020 \\
-        --wind ignition --leave-one-out
+        --trials 30 --out configs/calibrated_joint.yaml
+    uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024 \\
+        --trials 30 --out configs/calibrated_lake_2024.yaml
+    # a study kept in --storage under --study-name resumes after a crash when run again
+    uv run --extra fast --extra opt --extra geo python scripts/calibrate.py silverado_2020 --trials 30 \\
+        --storage sqlite:///runs/cal_silverado.db --study-name silverado_only
     uv run --extra fast --extra opt python scripts/calibrate.py --synthetic scenario.yaml \\
         --truth ros_multiplier=1.2 --truth lb_scale=1.1 --window-hours 1 --trials 3 --seeds 2
 

@@ -40,13 +40,13 @@ Modes::
         --calibrated configs/calibrated_alexandridis.yaml
     # transferable calibration (WP 3.5): each fire with the joint fit, and with the other fire's fit
     uv run --extra fast --extra geo python scripts/validate.py lake_2024 --workers 8 \
-        --calibrated configs/calibrated_lake_2024_silverado_2020.yaml --tag joint
+        --calibrated configs/calibrated_joint.yaml --tag joint
     uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --workers 8 --in-sample \
-        --calibrated configs/calibrated_lake_2024_silverado_2020.yaml --tag joint
+        --calibrated configs/calibrated_joint.yaml --tag joint
     uv run --extra fast --extra geo python scripts/validate.py lake_2024 --workers 8 \
         --calibrated configs/calibrated_silverado_2020.yaml --tag transfer
     uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --workers 8 \
-        --calibrated configs/calibrated.yaml --tag transfer
+        --calibrated configs/calibrated_lake_2024.yaml --tag transfer
     # the two rules side by side, from their summaries
     uv run python scripts/validate.py --compare docs/img/validation/lake_2024_rothermel_summary.json \\
         docs/img/validation/lake_2024_alexandridis_summary.json
