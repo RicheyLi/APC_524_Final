@@ -144,6 +144,19 @@ def fmt_point(p: Point | None, w_overlap: float) -> str:
     )
 
 
+def fmt_j(p: Point | None) -> str:
+    """Mean Jaccard ± its SE, flagged when a seed was rejected or seeds are missing."""
+    if p is None:
+        return "not run"
+    se = p.se("jaccard")
+    txt = f"{p.mean('jaccard'):.3f}" + ("" if math.isnan(se) else f" ± {se:.3f}")
+    if p.n_rejected:
+        txt += f" (edge, {p.n_rejected}/{p.n} seeds)"
+    elif p.n < 2:
+        txt += " (1 seed)"
+    return txt
+
+
 def scan_table(
     points: dict[tuple[str, float, str, float, float], Point], fires: Iterable[tuple[str, float]]
 ) -> list[str]:
@@ -190,6 +203,37 @@ def main(argv: list[str] | None = None) -> int:
     out: list[str] = []
     if args.scan:
         out += ["## Raw scan", "", *scan_table(points, [*args.fire_a, b]), ""]
+    for a in args.fire_a:
+        others = [x for x in args.fire_a if x != a]
+        other_cols = "".join(f" A {x[1]:g} h at same lb / m |" for x in others)
+        out += [
+            f"## Joint selection, fire A {a[1]:g} h + fire B {b[1]:g} h",
+            "",
+            f"| w_o | wind | lb_scale | lb / m | J A ± SE | J B ± SE | mean J |{other_cols} A alone: lb / m -> J B | "
+            "B alone: lb / m -> J A |",
+            "|---|---|---|---|---|---|---|" + "---|" * len(others) + "---|---|",
+        ]
+        for w in weights:
+            for wind in WINDS:
+                for name, lbs in designs.items():
+                    joint = select_joint(points, [a, b], wind, lbs, w, args.seeds)
+                    sa = select_single(points, a, wind, lbs, w, args.seeds)
+                    sb = select_single(points, b, wind, lbs, w, args.seeds)
+                    tb = None if sa is None else points.get((*b, wind, sa.lb_scale, sa.m))
+                    ta = None if sb is None else points.get((*a, wind, sb.lb_scale, sb.m))
+                    a_txt = "none" if sa is None else f"{sa.lb_scale:g} / {sa.m:g} -> {fmt_j(tb)}"
+                    b_txt = "none" if sb is None else f"{sb.lb_scale:g} / {sb.m:g} -> {fmt_j(ta)}"
+                    if joint is None:
+                        out.append(f"| {w:g} | {wind} | {name} | none selectable | | | |" + " |" * len(others))
+                        continue
+                    pa, pb = joint
+                    alt = "".join(f" {fmt_j(points.get((*x, wind, pa.lb_scale, pa.m)))} |" for x in others)
+                    mean_j = (pa.mean("jaccard") + pb.mean("jaccard")) / 2
+                    out.append(
+                        f"| {w:g} | {wind} | {name} | {pa.lb_scale:g} / {pa.m:g} | {fmt_j(pa)} | {fmt_j(pb)} | "
+                        f"{mean_j:.3f} |{alt} {a_txt} | {b_txt} |"
+                    )
+        out.append("")
     for a in args.fire_a:
         out += [
             f"## Fire A {a[1]:g} h + fire B {b[1]:g} h",
