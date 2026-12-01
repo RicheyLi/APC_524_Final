@@ -394,7 +394,8 @@ def _sweep() -> ModuleType:
 
 
 @pytest.mark.parametrize(
-    ("no_field", "wind_args"), [(False, []), (True, ["--no-wind-field"]), (True, ["--wind", "centroid"])]
+    ("no_field", "wind_args"),
+    [(False, ["--wind", "field"]), (True, ["--no-wind-field"]), (True, ["--wind", "centroid"]), (True, [])],
 )
 def test_sweep_eval_smoke(
     tmp_path: Path, fixture_grid_path: Path, monkeypatch: pytest.MonkeyPatch, no_field: bool, wind_args: list[str]
