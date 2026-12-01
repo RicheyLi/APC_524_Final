@@ -1443,7 +1443,7 @@ def joint_calibrated_params(
     )
     what = description if single else f"{len(fires)} fires, shared parameters ({description})"
     source = (
-        f"{'WP 3.1' if single else 'WP 3.5 joint'} study on {what}: "
+        f"{'single-fire' if single else 'WP 3.5 joint'} study on {what}: "
         f"{len(study.trials)} trials x {len(study.seeds)} seeds"
         if status == "calibrated"
         else f"SYNTHETIC - a test of the method, not a calibration of the model: {what}"

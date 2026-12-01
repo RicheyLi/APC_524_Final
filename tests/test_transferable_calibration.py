@@ -512,3 +512,31 @@ def test_validate_script_refuses_an_in_sample_test_fire_unless_asked(
     with pytest.raises(SystemExit) as stop:
         module.main([*argv, "--no-wind-field", "--wind", "field"])
     assert stop.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("filename", "fitted_on"),
+    [
+        ("calibrated_joint.yaml", ["lake_2024", "silverado_2020"]),
+        ("calibrated_lake_2024.yaml", ["lake_2024"]),
+        ("calibrated_silverado_2020.yaml", ["silverado_2020"]),
+    ],
+)
+def test_committed_wp35_records_follow_the_adopted_settings(filename: str, fitted_on: list[str]) -> None:
+    """The WP 3.5 records (docs/calibration.md, *WP 3.5*) were fitted with the committed settings:
+    the multiplier free inside its bounds, lb_scale held at Anderson's 1.0, the centroid wind, the
+    weights 0.75 / 0.25 and each fire's window; the WP 3.1 record is left as it was."""
+    settings = load_calibration_settings()
+    record = load_calibrated(configs_dir() / filename)
+    prov = record.provenance
+    assert record.status == "calibrated" and record.fitted_on == fitted_on and prov is not None
+    assert record.fixed == {"lb_scale": 1.0} and set(record.params) == {"ros_multiplier"}
+    bound = settings.parameters["rothermel"]["ros_multiplier"]
+    assert bound.low < record.params["ros_multiplier"] < bound.high
+    assert prov.wind == settings.wind.value == "centroid"
+    assert (prov.weights["overlap"], prov.weights["arrival"]) == settings.weights
+    assert [f.window_hours for f in prov.fires] == [settings.window_for(n) for n in fitted_on]
+    assert prov.n_trials == 30 and prov.seeds == list(settings.seeds()) and len(prov.surface) == 5
+    best = min(p.objective for p in prov.surface if p.objective is not None)
+    assert best == prov.objective  # the optimum is the best point of its surface
+    assert load_calibrated().params["lb_scale"] == pytest.approx(0.641, abs=1e-3)  # the WP 3.1 record
