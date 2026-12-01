@@ -189,6 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--multipliers", default="1.0", help="comma-separated ros_multiplier values to scan")
     ap.add_argument("--seeds", type=int, default=1, help="number of calibration seeds to run (same seeds as WP 3.1)")
     ap.add_argument(
+        "--skip-seeds", type=int, default=0, help="skip the first N of those seeds (already run in another record)"
+    )
+    ap.add_argument(
         "--edit", action="append", default=[], help="file.yaml:dotted.key=value, applied via WILDFIRE_SIM_CONFIGS"
     )
     ap.add_argument("--wind-scale", type=float, default=1.0)
@@ -220,7 +223,9 @@ def main(argv: list[str] | None = None) -> int:
     mode = "centroid" if args.no_wind_field else (args.wind or settings.wind.value)
     hours = args.window_hours if args.window_hours is not None else settings.window_for(args.region)
     weights = settings.weights
-    seeds = settings.seeds(args.seeds)
+    seeds = settings.seeds(args.seeds)[args.skip_seeds :]
+    if not seeds:
+        ap.error(f"--skip-seeds {args.skip_seeds} leaves none of the {args.seeds} seeds")
     multipliers = [float(x) for x in args.multipliers.split(",") if x]
     params = _parse_kv(args.param)
     edits = _parse_edits(args.edit)

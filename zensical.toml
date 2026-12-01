@@ -16,6 +16,7 @@ nav = [
   { "Validation" = "validation.md" },
   { "Root cause of the fire A mismatch" = "root_cause_fire_a.md" },
   { "Scope decision" = "scope_decision.md" },
+  { "Screening for the transferable calibration" = "screening_wp35.md" },
   { "Data" = "data.md" },
   { "Running on the real fires" = "real_data.md" },
   { "API Reference" = "api.md" },

@@ -70,3 +70,14 @@ def test_selection_skips_rejected_and_incomplete_points_and_joint_is_shared(tmp_
     assert joint is not None and {p.m for p in joint} == {0.4}
     # the objective is recomputed from the terms for any weight
     assert sa.objective(1.0) == pytest.approx(0.45) and sa.objective(0.0) == pytest.approx(0.2)
+
+
+def test_runs_are_pooled_over_records_by_seed(tmp_path: Path) -> None:
+    mod = _load()
+    run = {"arrival_error": 0.1, "area_ratio": 1.0, "reached_edge_h_after_ignition": None}
+    for name, seeds in (("s1.json", [1]), ("s4.json", [1, 2]), ("rest.json", [3, 4])):
+        scan = [{"ros_multiplier": 0.5, "runs": [{**run, "seed": s, "jaccard": 0.1 * s} for s in seeds]}]
+        rec = {"region": "a", "window_hours": 27.5, "wind": "field", "params": {"lb_scale": 1.0}, "scan": scan}
+        (tmp_path / name).write_text(json.dumps(rec), encoding="utf-8")
+    (p,) = mod.load_points(tmp_path).values()
+    assert p.n == 4 and p.mean("jaccard") == pytest.approx(0.25)

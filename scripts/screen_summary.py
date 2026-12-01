@@ -71,17 +71,21 @@ def rejected(run: dict[str, Any], window_h: float) -> bool:
 
 
 def load_points(directory: Path) -> dict[tuple[str, float, str, float, float], Point]:
-    """Every record under ``directory``, keyed by (region, window, wind, lb_scale, m); most seeds wins."""
-    points: dict[tuple[str, float, str, float, float], Point] = {}
+    """Every record under ``directory``, keyed by (region, window, wind, lb_scale, m).
+
+    The runs of one key are pooled over records by seed (a seed run twice counts once, which
+    ``sweep_eval --skip-seeds`` relies on); a run without a seed counts on its own.
+    """
+    pooled: dict[tuple[str, float, str, float, float], dict[Any, dict[str, Any]]] = {}
     for path in sorted(directory.glob("*.json")):
         rec = json.loads(path.read_text(encoding="utf-8"))
         lb = float(rec["params"].get("lb_scale", 1.0))
         for scan in rec["scan"]:
             key = (rec["region"], float(rec["window_hours"]), str(rec["wind"]), lb, float(scan["ros_multiplier"]))
-            p = Point(*key, runs=tuple(scan["runs"]))
-            if key not in points or p.n > points[key].n:
-                points[key] = p
-    return points
+            runs = pooled.setdefault(key, {})
+            for run in scan["runs"]:
+                runs.setdefault(run.get("seed", (path.name, len(runs))), run)
+    return {key: Point(*key, runs=tuple(runs.values())) for key, runs in pooled.items()}
 
 
 def selectable(p: Point | None, n_seeds: int) -> bool:
