@@ -65,8 +65,9 @@ f = w_o\,(1 - J) + w_a\,\frac{\overline{\varepsilon}}{t_1 - t_0}
   nearer end otherwise. Dividing by the window length makes it dimensionless and keeps it in
   [0, 1], like `1 - J`. Without detections in the window the term is 0; the number of
   detections is recorded with the result.
-- The weights `w_o = w_a = 0.5` are a placeholder: the plan asks for a weighted sum without
-  fixing it.
+- The weights: the plan asks for a weighted sum without fixing it. WP 3.1 used
+  `w_o = w_a = 0.5` (a placeholder); since the WP 3.5 screening they are `w_o = 0.75`,
+  `w_a = 0.25` ([screening_wp35.md](screening_wp35.md)).
 
 The objective of a parameter set is `f` averaged over the seeds. The seeds
 (`ensemble.derive_seeds(base_seed, n_seeds)`) are the same for every trial, so two parameter
@@ -168,8 +169,11 @@ likely spend its main run above the cap (`docs/plan.md` section 13).
 The calibration of WP 3.1 fits fire A alone. WP 3.5 makes the fit transferable: the spread
 parameters are **shared** by the fires and fitted jointly, each fire keeping only its
 data-derived inputs (grid, weather, ignition and window), and the fit on one fire can be tested
-on the other. None of these options changes a result unless asked for: the defaults reproduce
-the WP 3.1 study.
+on the other. The options below did not change a result until the WP 3.5 screening
+([screening_wp35.md](screening_wp35.md)) set them in `configs/calibration.yaml`: weights
+0.75 / 0.25, `lb_scale` held at 1.0, the `centroid` wind, fire B's window 48 h. The WP 3.1
+study of fire A below used the earlier settings (weights 0.5 / 0.5, both parameters free, the
+single-point wind before WP 3.4); `--settings` takes a settings file to repeat it.
 
 - **Joint objective.** `calibration.run_joint_study` takes several fires
   (`calibration.StudyFire`, each with its scenario and target). A parameter set is run on every
@@ -182,9 +186,10 @@ the WP 3.1 study.
   each fire's objective and terms.
 - **Wind input** (`wind` in `configs/calibration.yaml`, `--wind` on the calibration, validation
   and sweep scripts; one value for every fire of a study): `field`, the per-cell HRRR field of
-  WP 3.4 (the default; the single point where a region has no field); `centroid`, the single
+  WP 3.4 (the single point where a region has no field); `centroid`, the single
   HRRR series of `weather.yaml`, sampled at the grid centroid (`--no-wind-field` is an alias);
-  `ignition`, the HRRR wind at the recorded ignition cell, uniform over the grid. The ignition
+  `ignition`, the HRRR wind at the recorded ignition cell, uniform over the grid. The committed
+  value is `centroid`, chosen by the screening. The ignition
   series is read from the region's field, hour by hour, at the ignition cell, with the field's
   own bilinear interpolation of the east and north components (never of bearings), so a run
   sees at the ignition exactly the wind a run with the field sees there

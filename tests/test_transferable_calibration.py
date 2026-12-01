@@ -29,6 +29,7 @@ from wildfire_sim.calibration import (
     FixedParameter,
     JointEvaluation,
     JointStudyResult,
+    ParameterBound,
     RealFire,
     StudyFire,
     evaluate,
@@ -235,23 +236,29 @@ def test_final_perimeter_target_is_an_explicit_opt_in() -> None:
 # ----------------------------------------------------------------------------- settings
 
 
-def test_committed_settings_keep_todays_behaviour() -> None:
+def test_committed_settings_are_the_screening_choice() -> None:
+    """configs/calibration.yaml holds what the WP 3.5 screening adopted (docs/screening_wp35.md)."""
     s = load_calibration_settings()
-    assert s.wind.value == "field" and s.fixed == {}
-    assert set(s.space("rothermel")) == {"ros_multiplier", "lb_scale"}
+    assert s.wind.value == "centroid" and "screening_wp35" in s.wind.source
+    held = s.fixed_params("rothermel")["lb_scale"]
+    assert held.value == 1.0 and "Anderson" in held.source and "screening_wp35" in held.source
+    assert set(s.space("rothermel")) == {"ros_multiplier"}
+    assert s.weights == (0.75, 0.25) and "screening_wp35" in s.weight_overlap.source
     assert s.window_for("lake_2024") == s.window_hours.value == 48.5
-    assert s.window_for("silverado_2020") == 48.5  # no per-region window yet: the default
+    assert s.window_for("silverado_2020") == 48.0  # the validation window of fire B
     assert s.final_perimeter_ok("silverado_2020") and not s.final_perimeter_ok("lake_2024")
     assert s.regions["silverado_2020"].final_perimeter_target is not None
     assert s.regions["silverado_2020"].final_perimeter_target.source
 
 
 def _settings_with(tmp_path: Path, extra: str) -> Path:
-    text = (configs_dir() / "calibration.yaml").read_text(encoding="utf-8")
-    text = text.replace("fixed: {}\n", "").replace("regions:\n", "regions_old:\n", 1)
-    text = text.split("regions_old:\n")[0] + extra
+    """The committed settings without their held parameters and regions, plus ``extra`` (YAML)."""
+    raw = yaml.safe_load((configs_dir() / "calibration.yaml").read_text(encoding="utf-8"))
+    raw.pop("fixed", None)
+    raw.pop("regions", None)
+    raw.update(yaml.safe_load(extra))
     path = tmp_path / "calibration.yaml"
-    path.write_text(text, encoding="utf-8")
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
 
 
@@ -275,6 +282,11 @@ def test_fixed_parameters_leave_the_search_space(tmp_path: Path) -> None:
         )
     with pytest.raises(ValueError):
         load_calibration_settings(_settings_with(tmp_path, "wind: {value: hrrr, source: x}\n"))
+
+
+def _both_free() -> dict[str, ParameterBound]:
+    """The bounds of both Rothermel parameters (the committed settings hold lb_scale since WP 3.5)."""
+    return dict(load_calibration_settings().parameters["rothermel"])
 
 
 # ----------------------------------------------------------------------------- joint evaluation
@@ -310,7 +322,7 @@ def test_a_rejection_on_one_fire_rejects_the_set() -> None:
 
 def test_joint_surface_is_scored_per_fire() -> None:
     fires = [synthetic_fire("a", 0.0), synthetic_fire("b", 45.0)]
-    space = load_calibration_settings().space("rothermel")
+    space = _both_free()
     surface = joint_objective_surface(
         fires, TRUTH, {"ros_multiplier": space["ros_multiplier"]}, [-0.1, 0.0], [1], (0.5, 0.5)
     )
@@ -324,7 +336,7 @@ def test_joint_surface_is_scored_per_fire() -> None:
 def test_a_joint_study_of_one_fire_is_the_single_fire_study() -> None:
     pytest.importorskip("optuna")
     fire = synthetic_fire("a", 0.0)
-    space = load_calibration_settings().space("rothermel")
+    space = _both_free()
     single = run_study(fire.config, fire.target, space, n_trials=5, seeds=[1], weights=(0.5, 0.5), sampler_seed=3)
     joint = run_joint_study([fire], space, n_trials=5, seeds=[1], weights=(0.5, 0.5), sampler_seed=3)
     assert [t.params for t in joint.trials] == [t.params for t in single.trials]
@@ -363,7 +375,7 @@ def test_a_joint_study_of_two_fires_recovers_their_shared_parameters() -> None:
     ]
     settings = load_calibration_settings()
     study = run_joint_study(
-        fires, settings.space("rothermel"), n_trials=60, seeds=settings.seeds(2), weights=(0.5, 0.5), sampler_seed=0
+        fires, _both_free(), n_trials=60, seeds=settings.seeds(2), weights=(0.5, 0.5), sampler_seed=0
     )
     for name, true in TRUTH.items():
         assert abs(study.best.params[name] / true - 1) <= 0.10, (name, study.best.params)
@@ -374,7 +386,7 @@ def test_a_joint_study_of_two_fires_recovers_their_shared_parameters() -> None:
 
 
 def _joint_record(fires: list[StudyFire]) -> CalibratedParams:
-    space = load_calibration_settings().space("rothermel")
+    space = _both_free()
     best = evaluate_joint(fires, TRUTH, [1], (0.5, 0.5))
     rejected = JointEvaluation(
         {"ros_multiplier": 3.0, "lb_scale": 1.0}, best.names, (Evaluation({}, None, (), (), 9.0),)
@@ -473,7 +485,7 @@ def test_calibrate_script_joint_and_leave_one_out(
     monkeypatch.chdir(tmp_path)
     argv = ["lake_2024", "silverado_2020", "--trials", "2", "--seeds", "1", "--no-surface", "--wind", "centroid"]
     assert module.main([*argv, "--out", "joint.yaml"]) == 0
-    assert asked == [("lake_2024", 48.5, "centroid"), ("silverado_2020", 48.5, "centroid")]
+    assert asked == [("lake_2024", 48.5, "centroid"), ("silverado_2020", 48.0, "centroid")]
     record = load_calibrated(tmp_path / "joint.yaml")
     assert record.fitted_on == ["lake_2024", "silverado_2020"] and record.provenance is not None
     assert record.provenance.wind == "centroid" and len(record.provenance.fires) == 2

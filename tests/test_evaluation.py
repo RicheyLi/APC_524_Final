@@ -58,8 +58,16 @@ from wildfire_sim.evaluation import (
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 ENGINE = "numba" if importlib.util.find_spec("numba") else "numpy"
+
+
+def _truth_args(values: dict[str, float]) -> list[str]:
+    """``--truth`` for the parameters the committed settings search (a held parameter is not a truth)."""
+    free = load_calibration_settings().space("rothermel")
+    return [arg for name in free for arg in ("--truth", f"{name}={values[name]:g}")]
+
+
 SYNTHETIC_ARGS = ["--weather", str(FIXTURES / "lake_2024_weather.yaml"), "--window-hours", "2"]
-SYNTHETIC_ARGS += ["--truth", "ros_multiplier=1.2", "--truth", "lb_scale=1.1"]
+SYNTHETIC_ARGS += _truth_args({"ros_multiplier": 1.2, "lb_scale": 1.1})
 
 
 def _script() -> ModuleType:
@@ -506,7 +514,7 @@ def test_script_counts_runs_at_the_edge_and_fails_if_none_stayed_inside(
     )
     write_calibrated(fast, tmp_path / "fast.yaml")
     argv = ["--synthetic", str(scenario), "--window-hours", "0.5", "--runs", "3", "--out", str(tmp_path / "out")]
-    argv += ["--truth", "ros_multiplier=1", "--truth", "lb_scale=1", "--calibrated", str(tmp_path / "fast.yaml")]
+    argv += [*_truth_args({"ros_multiplier": 1.0, "lb_scale": 1.0}), "--calibrated", str(tmp_path / "fast.yaml")]
     assert _script().main(argv) == 1
     err = capsys.readouterr().err
     assert "EDGE: 3 of 3 runs reached the grid edge" in err and "every run reached the grid edge" in err
@@ -530,7 +538,7 @@ def test_script_scores_only_the_runs_that_stayed_inside(tmp_path: Path, capsys: 
     )
     write_calibrated(fast, tmp_path / "fast.yaml")
     argv = ["--synthetic", str(scenario), "--window-hours", "0.5", "--runs", "3", "--out", str(tmp_path / "out")]
-    argv += ["--truth", "ros_multiplier=1", "--truth", "lb_scale=1", "--calibrated", str(tmp_path / "fast.yaml")]
+    argv += [*_truth_args({"ros_multiplier": 1.0, "lb_scale": 1.0}), "--calibrated", str(tmp_path / "fast.yaml")]
     assert _script().main(argv) == 0
     assert "EDGE: 2 of 3 runs reached the grid edge" in capsys.readouterr().err
     summary = json.loads((tmp_path / "out" / "synthetic_flat_gr2_rothermel_summary.json").read_text(encoding="utf-8"))
