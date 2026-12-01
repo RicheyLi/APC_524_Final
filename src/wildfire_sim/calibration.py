@@ -43,6 +43,17 @@ from its arrival times at synthetic overpass times by the rule of
 :mod:`wildfire_sim.data.validation`; recovering those parameters is the test of the method
 (WP 3.1 acceptance).
 
+**Several fires (WP 3.5).** :func:`run_joint_study` fits one set of spread parameters shared
+by several fires; each fire keeps only its data-derived inputs (grid, weather, ignition,
+window). The objective of a parameter set is the mean over the fires of each fire's objective
+above, and a trial in which a run of any fire reaches the edge is rejected. Fitting on one fire
+and testing on the other (leave one out) is a joint study of one fire; the record names the
+fires it was fitted on (:attr:`CalibratedParams.fitted_on`). Parameters listed under ``fixed``
+in the settings are held at their cited value instead of searched, and applied with the fitted
+ones. A fire without daily perimeters can be scored against its final perimeter by opt-in
+(:func:`observed_target`), and the wind input of real fires is one of :data:`WIND_MODES`, the
+same for every fire of a study.
+
 Settings, weights and bounds are read from ``configs/calibration.yaml``
 (:func:`load_calibration_settings`); the result is written to ``configs/calibrated.yaml``
 (:func:`write_calibrated`, :func:`load_calibrated`). ``optuna`` is an optional extra
@@ -57,11 +68,13 @@ References:
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import importlib
 import importlib.util
 import itertools
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,7 +95,20 @@ from wildfire_sim.metrics import arrival_interval_error, footprint_arrival, jacc
 from wildfire_sim.sim import RunResult, model_provenance, run
 from wildfire_sim.spread import make_spread_rule
 from wildfire_sim.types import BoolArray, FloatArray
-from wildfire_sim.wind_field import WIND_FIELD_FILE
+from wildfire_sim.wind_field import WIND_FIELD_FILE, load_wind_field, point_weather
+
+WindMode = Literal["field", "centroid", "ignition"]
+"""Wind input of a real fire (:func:`real_fire`):
+
+* ``"field"``: the per-cell HRRR field (``wind_field.npz``, WP 3.4) when the region has one,
+  else the single point of ``weather.yaml`` (the behaviour before WP 3.5);
+* ``"centroid"``: the single point of ``weather.yaml``, the HRRR wind at the grid centroid,
+  uniform over the grid;
+* ``"ignition"``: the HRRR wind at the recorded ignition cell, uniform over the grid, taken from
+  the field hour by hour (:func:`wildfire_sim.wind_field.point_weather`); needs the field.
+"""
+
+WIND_MODES: tuple[WindMode, ...] = ("field", "centroid", "ignition")
 
 # ----------------------------------------------------------------------------- settings
 
@@ -108,8 +134,54 @@ class ParameterBound(_Strict):
         return self
 
 
+class FixedParameter(_Strict):
+    """A rule parameter held at a value during a study instead of searched."""
+
+    value: float
+    units: str = ""
+    source: Annotated[str, Field(min_length=1)]
+    note: str = ""
+
+
+class CitedFlag(_Strict):
+    """A yes/no setting together with where it came from."""
+
+    value: bool
+    source: Annotated[str, Field(min_length=1)]
+    note: str = ""
+
+
+class CitedWind(_Strict):
+    """The wind input of real fires (:data:`WIND_MODES`) and where the choice came from."""
+
+    value: WindMode
+    source: Annotated[str, Field(min_length=1)]
+    note: str = ""
+
+
+class RegionCalibration(_Strict):
+    """Per-region calibration settings; anything unset takes the file's default."""
+
+    window_hours: CitedValue | None = None
+    final_perimeter_target: CitedFlag | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> RegionCalibration:
+        if self.window_hours is not None and not self.window_hours.value > 0:
+            raise ValueError("window_hours must be > 0")
+        return self
+
+
 class CalibrationSettings(_Strict):
-    """Contents of ``configs/calibration.yaml`` (every value cited, CONTRIBUTING rule 3)."""
+    """Contents of ``configs/calibration.yaml`` (every value cited, CONTRIBUTING rule 3).
+
+    Besides the study settings: ``wind``, the wind input of every real fire (:data:`WIND_MODES`;
+    one rule for all fires of a joint study); ``fixed``, per rule, parameters held at a cited
+    value rather than searched (they leave the search space and are applied to every run and
+    to the calibrated record); ``regions``, per region, a window other than ``window_hours`` and
+    the opt-in to score a fire without daily perimeters against its final perimeter
+    (:func:`observed_target`). Every addition defaults to the behaviour before it existed.
+    """
 
     weight_overlap: CitedValue
     weight_arrival: CitedValue
@@ -124,6 +196,11 @@ class CalibrationSettings(_Strict):
     overpass_interval_s: CitedValue
     truth_seed: CitedValue
     parameters: dict[str, dict[str, ParameterBound]]
+    wind: CitedWind = CitedWind(
+        value="field", source="default: the per-cell HRRR field when the region has one (WP 3.4, real_fire)"
+    )
+    fixed: dict[str, dict[str, FixedParameter]] = Field(default_factory=dict)
+    regions: dict[str, RegionCalibration] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> CalibrationSettings:
@@ -142,17 +219,39 @@ class CalibrationSettings(_Strict):
             raise ValueError("surface_steps are relative changes and must be > -1")
         if not self.parameters:
             raise ValueError("parameters must name at least one rule")
+        for rule, fixed in self.fixed.items():
+            if rule not in self.parameters:
+                raise ValueError(f"fixed parameters for rule {rule!r}, which has no calibration parameters")
+            if not set(self.parameters[rule]) - set(fixed):
+                raise ValueError(f"every calibration parameter of rule {rule!r} is fixed: nothing is left to fit")
         return self
 
     def space(self, rule: str) -> dict[str, ParameterBound]:
-        """Bounds of the calibrated parameters of ``rule``.
+        """Bounds of the searched (free) parameters of ``rule``: those of ``parameters`` not in ``fixed``.
 
         Raises:
             KeyError: ``rule`` has no calibration parameters in the file.
         """
         if rule not in self.parameters:
             raise KeyError(f"no calibration parameters for rule {rule!r}; available: {sorted(self.parameters)}")
-        return self.parameters[rule]
+        fixed = self.fixed.get(rule, {})
+        return {name: b for name, b in self.parameters[rule].items() if name not in fixed}
+
+    def fixed_params(self, rule: str) -> dict[str, FixedParameter]:
+        """Parameters of ``rule`` held at a value (empty when none is)."""
+        return dict(self.fixed.get(rule, {}))
+
+    def window_for(self, region: str) -> float:
+        """Calibration window of ``region``, h: its own ``window_hours`` if set, else the default."""
+        own = self.regions.get(region)
+        if own is not None and own.window_hours is not None:
+            return float(own.window_hours.value)
+        return float(self.window_hours.value)
+
+    def final_perimeter_ok(self, region: str) -> bool:
+        """Whether ``region`` may be scored against its final perimeter when it has no daily ones."""
+        own = self.regions.get(region)
+        return own is not None and own.final_perimeter_target is not None and own.final_perimeter_target.value
 
     @property
     def weights(self) -> tuple[float, float]:
@@ -325,12 +424,16 @@ class RealFire:
             time, ``duration_s`` the window end, ``start_time_utc`` the grid's weather start.
         grid: The region's grid.
         observations: Ignition, perimeters and VIIRS overpasses of the fire.
+        wind: The wind input the scenario uses (:data:`WindMode`): ``"field"`` only if the
+            field is attached, so a ``"field"`` request on a region without one gives
+            ``"centroid"``; None when unknown (built by hand).
     """
 
     name: str
     config: ScenarioConfig
     grid: Grid
     observations: FireObservations
+    wind: WindMode | None = None
 
     @property
     def ignition_s(self) -> float:
@@ -358,7 +461,8 @@ def real_fire(
     rule: str = "rothermel",
     engine: Literal["numpy", "numba"] | None = None,
     viirs: bool = True,
-    wind_field: bool = True,
+    wind: WindMode | None = None,
+    wind_field: bool | None = None,
 ) -> RealFire:
     """Set up a built region's fire for ``hours`` after its recorded ignition.
 
@@ -374,12 +478,24 @@ def real_fire(
         engine: None uses ``"numba"`` when numba is installed, else ``"numpy"``.
         viirs: Also load the VIIRS overpasses (False: ignition and perimeters only, offline
             once cached).
-        wind_field: Use the region's per-cell HRRR wind (``wind_field.npz``, WP 3.4) when it
-            has been built; False keeps the single-point wind of ``weather.yaml`` everywhere.
+        wind: Wind input (:data:`WindMode`); None is ``"field"``. ``"ignition"`` replaces only
+            the wind speed and direction of ``weather.yaml``, hour by hour, by the field's at the
+            ignition cell; moistures, temperature and humidity are unchanged.
+        wind_field: Deprecated alias of ``wind``: True is ``"field"``, False ``"centroid"``.
 
     Raises:
-        FileNotFoundError: The region is not built; the message says how to build it.
+        FileNotFoundError: The region is not built, or ``wind="ignition"`` and it has no wind
+            field; the message says how to build it.
+        ValueError: ``wind`` and ``wind_field`` disagree.
     """
+    if wind_field is not None:
+        alias: WindMode = "field" if wind_field else "centroid"
+        if wind is not None and wind != alias:
+            raise ValueError(f"wind={wind!r} contradicts the deprecated wind_field={wind_field}")
+        wind = alias
+    mode: WindMode = "field" if wind is None else wind
+    if mode not in WIND_MODES:
+        raise ValueError(f"wind must be one of {WIND_MODES}, got {mode!r}")
     region = load_regions().regions[name]
     root = Path(cache_root)
     grid_path = root / name / "grid.npz"
@@ -391,10 +507,21 @@ def real_fire(
     grid = Grid.load(grid_path)
     weather = load_yaml(root / name / "weather.yaml", WeatherConfig)
     field_path = root / name / WIND_FIELD_FILE
-    if wind_field and field_path.exists():
-        weather = weather.model_copy(update={"wind_field": str(field_path)})
+    if mode == "ignition" and not field_path.exists():
+        raise FileNotFoundError(
+            f"the ignition-point wind of {name} is taken from its wind field, and {field_path} does not exist; "
+            f"build it with\n  uv run --extra geo python scripts/download_data.py {name} --wind-field\n"
+            "or use the centroid wind (--wind centroid)"
+        )
     obs = fetch_observations(name, region, cache_root=root, viirs=viirs)
     ignition_s = obs.seconds(grid, obs.ignition.time_utc)
+    cell = obs.ignition_cell(grid)
+    if mode == "field" and field_path.exists():
+        weather = weather.model_copy(update={"wind_field": str(field_path)})
+    elif mode == "field":
+        mode = "centroid"  # no field built: the single point, as before WP 3.4
+    elif mode == "ignition":
+        weather = point_weather(weather, load_wind_field(field_path), cell)
     if engine is None:
         engine = "numba" if importlib.util.find_spec("numba") else "numpy"
     config = ScenarioConfig.model_validate(
@@ -403,39 +530,62 @@ def real_fire(
             "grid": {"kind": "cached", "path": str(grid_path)},
             "weather": weather.model_dump(),
             "spread": {"rule": rule},
-            "ignition": {"cells": [list(obs.ignition_cell(grid))], "time_s": ignition_s},
+            "ignition": {"cells": [list(cell)], "time_s": ignition_s},
             "dt_s": dt_s,
             "duration_s": ignition_s + hours * 3600.0,
             "start_time_utc": region.weather_start_utc.isoformat(),
             "engine": engine,
         }
     )
-    return RealFire(name, config, grid, obs)
+    return RealFire(name, config, grid, obs, mode)
 
 
-def observed_target(fire: RealFire, footprint_m: float) -> Target:
+FINAL_PERIMETER_LABEL = "final MTBS perimeter, includes suppression"
+"""What the observed mask of a final-perimeter target is (part of its description)."""
+
+
+def observed_target(fire: RealFire, footprint_m: float, *, final_perimeter_ok: bool = False) -> Target:
     """The observed growth of a real fire over its window (docs/plan.md section 7).
 
     The observed mask is the cells inside a daily perimeter posted by the window end; the
-    detections are the VIIRS first detections up to the window end.
+    detections are the VIIRS first detections up to the window end. The description is
+    ``"region <name>, <hours> h"``.
+
+    A fire without daily perimeters (fire B: NIFC's archive starts in 2022) is refused unless
+    ``final_perimeter_ok``: then the observed mask is its final MTBS perimeter, the mask
+    :func:`wildfire_sim.evaluation.observed_fire` scores it against (``observed_burn_mask``
+    with no time limit), and the description adds :data:`FINAL_PERIMETER_LABEL`. That mask
+    includes the growth after the window and the effect of suppression, which the runs do not
+    have (docs/validation.md section 3), so the overlap term is a weaker target than a daily
+    perimeter (docs/scope_decision.md, S2). A fire with daily perimeters always uses them.
+
+    Args:
+        fire: The fire, ``fire.end_s`` the window end.
+        footprint_m: Side of a detection's footprint, m.
+        final_perimeter_ok: Opt in to the final perimeter for a fire without daily perimeters.
 
     Raises:
-        ValueError: The fire has no daily perimeters (the final MTBS perimeter includes
-            suppression and the whole fire, so it cannot score early growth), or none was posted
-            by the window end.
+        ValueError: The fire has no daily perimeters and ``final_perimeter_ok`` is False, or its
+            daily perimeters had none posted by the window end.
     """
     obs = fire.observations
-    if not obs.daily:
-        raise ValueError(
-            f"{fire.name} has no daily perimeters: calibration scores early growth, and the final "
-            "perimeter includes suppression (docs/plan.md section 7)"
-        )
-    observed = obs.observed_burn_mask(fire.grid, fire.until)
-    if not observed.any():
-        raise ValueError(f"no daily perimeter of {fire.name} was posted by {fire.until:%Y-%m-%d %H:%M} UTC")
-    detections = tuple(d for d in obs.detections(fire.grid) if d.t_detect <= fire.end_s)
     hours = (fire.end_s - fire.ignition_s) / 3600.0
-    return Target(observed, detections, fire.ignition_s, fire.end_s, footprint_m, f"region {fire.name}, {hours:g} h")
+    description = f"region {fire.name}, {hours:g} h"
+    if not obs.daily:
+        if not final_perimeter_ok:
+            raise ValueError(
+                f"{fire.name} has no daily perimeters: calibration scores early growth, and the final "
+                "perimeter includes suppression (docs/plan.md section 7); opt in to score it against the final "
+                "perimeter (final_perimeter_target in configs/calibration.yaml, or --final-perimeter)"
+            )
+        observed = obs.observed_burn_mask(fire.grid)
+        description += f", {FINAL_PERIMETER_LABEL}"
+    else:
+        observed = obs.observed_burn_mask(fire.grid, fire.until)
+        if not observed.any():
+            raise ValueError(f"no daily perimeter of {fire.name} was posted by {fire.until:%Y-%m-%d %H:%M} UTC")
+    detections = tuple(d for d in obs.detections(fire.grid) if d.t_detect <= fire.end_s)
+    return Target(observed, detections, fire.ignition_s, fire.end_s, footprint_m, description)
 
 
 # ----------------------------------------------------------------------------- objective
@@ -530,15 +680,8 @@ def objective_surface(
     Every combination of the parameters' values is evaluated (``len(steps) ** n`` points before
     duplicates from clipping are removed), on the same seeds as the study.
     """
-    axes = []
-    for name in space:
-        b = space[name]
-        axes.append(sorted({min(max(center[name] * (1.0 + s), b.low), b.high) for s in steps}))
     g = build_grid(config.grid) if grid is None else grid
-    return [
-        evaluate(config, dict(zip(space, values, strict=True)), target, seeds, weights, grid=g)
-        for values in itertools.product(*axes)
-    ]
+    return [evaluate(config, p, target, seeds, weights, grid=g) for p in surface_points(center, space, steps)]
 
 
 # ----------------------------------------------------------------------------- the study
@@ -600,18 +743,50 @@ def run_study(
         ImportError: optuna is not installed.
         RuntimeError: Every trial was rejected by the edge rule.
     """
+    g = build_grid(config.grid) if grid is None else grid
+    trials = _optimize(
+        lambda params: evaluate(config, params, target, seeds, weights, grid=g),
+        space,
+        n_trials=n_trials,
+        sampler_seed=sampler_seed,
+        storage=storage,
+        study_name=study_name,
+        progress=progress,
+    )
+    return StudyResult(_best(trials), tuple(trials), tuple(int(s) for s in seeds), sampler_seed)
+
+
+def _optimize[E: (Evaluation, JointEvaluation)](
+    score: Callable[[dict[str, float]], E],
+    space: Mapping[str, ParameterBound],
+    *,
+    n_trials: int,
+    sampler_seed: int,
+    storage: str | None,
+    study_name: str | None,
+    progress: Callable[[int, E], None] | None,
+) -> list[E]:
+    """Run an Optuna study minimizing ``score(params).objective``; every trial's evaluation, in order.
+
+    A trial whose evaluation has ``objective`` None (the edge rule) is pruned, not scored.
+
+    Raises:
+        ImportError: optuna is not installed.
+        RuntimeError: Every trial was rejected by the edge rule.
+    """
     if n_trials < 1:
         raise ValueError("n_trials must be >= 1")
+    if not space:
+        raise ValueError("the search space is empty: at least one parameter must be free")
     try:
         optuna = importlib.import_module("optuna")
     except ImportError as exc:
         raise ImportError("calibration needs optuna: install the opt extra (uv sync --extra opt)") from exc
-    g = build_grid(config.grid) if grid is None else grid
-    evaluations: dict[int, Evaluation] = {}
+    evaluations: dict[int, E] = {}
 
     def objective(trial: Any) -> float:
         params = {name: trial.suggest_float(name, b.low, b.high, log=b.log) for name, b in space.items()}
-        ev = evaluate(config, params, target, seeds, weights, grid=g)
+        ev = score(params)
         evaluations[trial.number] = ev
         if progress is not None:
             progress(trial.number, ev)
@@ -632,35 +807,299 @@ def run_study(
     )
     study.optimize(objective, n_trials=n_trials)
     trials = [evaluations[n] for n in sorted(evaluations)]
-    scored = [t for t in trials if t.objective is not None]
-    if not scored:
+    if not any(t.objective is not None for t in trials):
         raise RuntimeError(
             f"all {len(trials)} trials were rejected: in each, a run reached the grid edge. The grid is too "
             "small for the window or the bounds allow too fast a fire; no parameters were written"
         )
-    best = min(scored, key=lambda t: t.objective if t.objective is not None else math.inf)
-    return StudyResult(best, tuple(trials), tuple(int(s) for s in seeds), sampler_seed)
+    return trials
+
+
+def _best[E: (Evaluation, JointEvaluation)](trials: Sequence[E]) -> E:
+    """The scored trial with the lowest objective (the first of equal ones)."""
+    return min(
+        (t for t in trials if t.objective is not None),
+        key=lambda t: t.objective if t.objective is not None else math.inf,
+    )
+
+
+# ----------------------------------------------------------------------------- joint study over several fires
+
+
+@dataclass(frozen=True)
+class StudyFire:
+    """One fire of a joint study: its scenario, what it is compared with and its grid.
+
+    Attributes:
+        name: Name of the fire in the outputs (the region for a real fire).
+        config: Scenario; ignition time and ``duration_s`` are the target's window. Only
+            data-derived inputs differ between fires; the searched parameters are shared.
+        target: The observed fire.
+        grid: Starting grid; None builds it from ``config.grid`` once per study.
+        final_perimeter: True if the target's mask is a final perimeter (:func:`observed_target`).
+    """
+
+    name: str
+    config: ScenarioConfig
+    target: Target
+    grid: Grid | None = None
+    final_perimeter: bool = False
+
+
+@dataclass(frozen=True)
+class JointEvaluation:
+    """The joint objective of one parameter set over several fires.
+
+    Attributes:
+        params: The shared rule parameters.
+        names: Names of the fires, in study order.
+        fires: Each fire's :class:`Evaluation`, in order. Once a fire is rejected by the edge
+            rule the later fires are not run, so this may be shorter than ``names``.
+
+    The objective is the mean over fires of each fire's objective (weights times terms averaged
+    over the seeds, :func:`evaluate`), so every fire counts equally whatever its size or window;
+    None if any fire was rejected.
+    """
+
+    params: dict[str, float]
+    names: tuple[str, ...]
+    fires: tuple[Evaluation, ...]
+
+    @property
+    def rejected(self) -> bool:
+        """True if a run of any fire reached the grid edge."""
+        return any(f.rejected for f in self.fires)
+
+    @property
+    def rejected_by(self) -> str | None:
+        """Name of the fire whose run reached the edge, None if none did."""
+        return next((n for n, f in zip(self.names, self.fires, strict=False) if f.rejected), None)
+
+    @property
+    def reached_edge_s(self) -> float | None:
+        """Edge time, s, of the rejecting fire's run (None if no run reached the edge)."""
+        return next((f.reached_edge_s for f in self.fires if f.rejected), None)
+
+    @property
+    def objective(self) -> float | None:
+        """Mean of the fires' objectives (dimensionless); None if rejected."""
+        if self.rejected or len(self.fires) != len(self.names):
+            return None
+        return float(np.mean([f.objective for f in self.fires]))
+
+    @property
+    def overlap(self) -> tuple[float, ...]:
+        """Per fire, ``1 - J`` averaged over the seeds (dimensionless), for the fires scored."""
+        return tuple(float(np.mean(f.overlap)) for f in self.fires if not f.rejected)
+
+    @property
+    def arrival(self) -> tuple[float, ...]:
+        """Per fire, the normalized arrival error averaged over the seeds (dimensionless)."""
+        return tuple(float(np.mean(f.arrival)) for f in self.fires if not f.rejected)
+
+    def per_fire(self) -> dict[str, Evaluation]:
+        """Fire name -> its evaluation, for the fires run."""
+        return dict(zip(self.names, self.fires, strict=False))
+
+
+def evaluate_joint(
+    fires: Sequence[StudyFire],
+    params: Mapping[str, float],
+    seeds: Sequence[int],
+    weights: tuple[float, float],
+) -> JointEvaluation:
+    """Score one shared parameter set on every fire (:func:`evaluate` per fire, same seeds).
+
+    The fires are run in order; the first fire rejected by the edge rule rejects the set and
+    the remaining fires are not run.
+    """
+    if not fires:
+        raise ValueError("need at least one fire")
+    names = tuple(f.name for f in fires)
+    if len(set(names)) != len(names):
+        raise ValueError(f"fire names must be distinct, got {names}")
+    out: list[Evaluation] = []
+    for fire in fires:
+        ev = evaluate(fire.config, params, fire.target, seeds, weights, grid=fire.grid)
+        out.append(ev)
+        if ev.rejected:
+            break
+    return JointEvaluation(dict(params), names, tuple(out))
+
+
+def surface_points(
+    center: Mapping[str, float], space: Mapping[str, ParameterBound], steps: Sequence[float]
+) -> list[dict[str, float]]:
+    """The grid ``center * (1 + step)`` of every parameter of ``space``, clipped to its bounds.
+
+    Every combination, duplicates from clipping removed (``len(steps) ** n`` points at most; a
+    line for one parameter).
+    """
+    axes = []
+    for name in space:
+        b = space[name]
+        axes.append(sorted({min(max(center[name] * (1.0 + s), b.low), b.high) for s in steps}))
+    return [dict(zip(space, values, strict=True)) for values in itertools.product(*axes)]
+
+
+def joint_objective_surface(
+    fires: Sequence[StudyFire],
+    center: Mapping[str, float],
+    space: Mapping[str, ParameterBound],
+    steps: Sequence[float],
+    seeds: Sequence[int],
+    weights: tuple[float, float],
+) -> list[JointEvaluation]:
+    """:func:`objective_surface` for a joint study: every point scored on every fire."""
+    fires = _with_grids(fires)
+    return [evaluate_joint(fires, p, seeds, weights) for p in surface_points(center, space, steps)]
+
+
+def _with_grids(fires: Sequence[StudyFire]) -> list[StudyFire]:
+    """``fires`` with every grid built (once)."""
+    return [f if f.grid is not None else dataclasses.replace(f, grid=build_grid(f.config.grid)) for f in fires]
+
+
+@dataclass(frozen=True)
+class JointStudyResult:
+    """Outcome of :func:`run_joint_study`.
+
+    Attributes:
+        best: Evaluation of the best scored trial.
+        trials: Every trial in order; rejected ones have ``objective`` None.
+        seeds: The fixed run seeds (the same on every fire).
+        sampler_seed: Seed of the TPE sampler.
+    """
+
+    best: JointEvaluation
+    trials: tuple[JointEvaluation, ...]
+    seeds: tuple[int, ...]
+    sampler_seed: int
+
+    @property
+    def n_rejected(self) -> int:
+        """Trials rejected by the edge rule on any fire."""
+        return sum(t.rejected for t in self.trials)
+
+    @property
+    def rejected_by(self) -> dict[str, int]:
+        """Fire name -> trials it rejected."""
+        out: dict[str, int] = {}
+        for t in self.trials:
+            if t.rejected_by is not None:
+                out[t.rejected_by] = out.get(t.rejected_by, 0) + 1
+        return out
+
+
+def run_joint_study(
+    fires: Sequence[StudyFire],
+    space: Mapping[str, ParameterBound],
+    *,
+    n_trials: int,
+    seeds: Sequence[int],
+    weights: tuple[float, float],
+    sampler_seed: int,
+    storage: str | None = None,
+    study_name: str | None = None,
+    progress: Callable[[int, JointEvaluation], None] | None = None,
+) -> JointStudyResult:
+    """Fit one set of shared parameters to several fires (the TPE study of :func:`run_study`).
+
+    The parameters in ``space`` are the same on every fire; each fire keeps its own scenario
+    (grid, weather, ignition, window), which only data set. A trial's objective is the mean over
+    the fires of each fire's objective (:class:`JointEvaluation`); a trial in which a run of any
+    fire reaches the grid edge is rejected. With one fire the trials, their objectives and the
+    best parameters are those of :func:`run_study` on that fire.
+
+    Args:
+        fires: The fires, each with its target and window.
+        space: Bounds of the searched parameters (rule keyword arguments); held parameters must
+            already be in each fire's ``config.spread.params`` (:func:`with_params`).
+        n_trials: Trials to run (>= 1).
+        seeds: Fixed run seeds, the same for every fire and trial.
+        weights: ``(w_overlap, w_arrival)``, dimensionless.
+        sampler_seed: Seed of the TPE sampler.
+        storage: Optuna storage URL; None keeps the study in memory.
+        study_name: Name of the study in ``storage``.
+        progress: Called after every trial with its number and evaluation.
+
+    Raises:
+        ImportError: optuna is not installed.
+        RuntimeError: Every trial was rejected by the edge rule.
+    """
+    built = _with_grids(fires)
+    if not built:
+        raise ValueError("need at least one fire")
+    trials = _optimize(
+        lambda params: evaluate_joint(built, params, seeds, weights),
+        space,
+        n_trials=n_trials,
+        sampler_seed=sampler_seed,
+        storage=storage,
+        study_name=study_name,
+        progress=progress,
+    )
+    return JointStudyResult(_best(trials), tuple(trials), tuple(int(s) for s in seeds), sampler_seed)
 
 
 # ----------------------------------------------------------------------------- configs/calibrated.yaml
 
 
-class SurfacePoint(_Strict):
-    """One point of the objective surface around the optimum (None: rejected by the edge rule)."""
+class FireScore(_Strict):
+    """One fire's objective and terms (seed means, dimensionless; None: rejected or not run)."""
 
-    params: dict[str, float]
     objective: float | None
     overlap: float | None
     arrival: float | None
 
 
+class SurfacePoint(_Strict):
+    """One point of the objective surface around the optimum (None: rejected by the edge rule).
+
+    For a joint study ``objective`` is the mean over the fires, ``overlap`` and ``arrival`` the
+    means of the fires' terms, and ``fires`` each fire's own (absent in single-fire records
+    written before WP 3.5).
+    """
+
+    params: dict[str, float]
+    objective: float | None
+    overlap: float | None
+    arrival: float | None
+    fires: dict[str, FireScore] | None = None
+
+
+class FitFire(_Strict):
+    """A fire a calibration was fitted on, and its terms at the best parameters."""
+
+    name: str
+    target: str
+    window_hours: float
+    ignition_s: float
+    observed_cells: int
+    n_detections: int
+    final_perimeter: bool
+    objective: float
+    overlap: float
+    arrival: float
+    n_rejected: int
+
+
 class CalibrationProvenance(_Strict):
-    """How a calibrated parameter set was produced."""
+    """How a calibrated parameter set was produced.
+
+    ``target``, ``window_hours`` and ``ignition_s`` describe the single fire of a one-fire study;
+    for a joint study ``target`` names every fire and the other two are None, and
+    ``observed_cells``, ``n_detections`` are sums and ``objective``, ``overlap``, ``arrival``
+    means over the fires. The fields added by WP 3.5 default to empty, so earlier records load:
+    ``fitted_on`` (the regions, or target descriptions, the parameters were fitted on),
+    ``wind`` (the wind input, :data:`WindMode`), ``fixed`` (parameters held, with their sources)
+    and ``fires`` (per fire: window and terms at the best parameters).
+    """
 
     target: str
     rule: str
-    window_hours: float
-    ignition_s: float
+    window_hours: float | None
+    ignition_s: float | None
     observed_cells: int
     n_detections: int
     seeds: list[int]
@@ -677,6 +1116,10 @@ class CalibrationProvenance(_Strict):
     package_version: str
     created_utc: dt.datetime
     command: str
+    fitted_on: list[str] = Field(default_factory=list)
+    wind: WindMode | None = None
+    fixed: dict[str, FixedParameter] = Field(default_factory=dict)
+    fires: list[FitFire] = Field(default_factory=list)
 
 
 class CalibratedParams(_Strict):
@@ -691,23 +1134,46 @@ class CalibratedParams(_Strict):
     source: Annotated[str, Field(min_length=1)]
     rule: Annotated[str, Field(min_length=1)]
     params: dict[str, float]
+    fixed: dict[str, float] = Field(default_factory=dict)
     provenance: CalibrationProvenance | None = None
 
     @model_validator(mode="after")
     def _check(self) -> CalibratedParams:
         if (self.status == "placeholder") != (self.provenance is None):
             raise ValueError("a placeholder has no provenance, and a study result must have one")
+        both = sorted(set(self.params) & set(self.fixed))
+        if both:
+            raise ValueError(f"{both} are both fitted and fixed")
         return self
 
+    @property
+    def all_params(self) -> dict[str, float]:
+        """The fixed and the fitted parameters together (what :meth:`apply` sets)."""
+        return {**self.fixed, **self.params}
+
+    @property
+    def fitted_on(self) -> list[str]:
+        """Regions (or target descriptions) the parameters were fitted on; empty for a placeholder.
+
+        Records written before WP 3.5 have no list; their single target is returned.
+        """
+        p = self.provenance
+        if p is None:
+            return []
+        if p.fitted_on:
+            return list(p.fitted_on)
+        match = re.match(r"region (\S+?),", p.target)
+        return [match.group(1) if match else p.target]
+
     def apply(self, config: ScenarioConfig) -> ScenarioConfig:
-        """``config`` with these parameters in ``spread.params``.
+        """``config`` with these parameters, fixed and fitted, in ``spread.params``.
 
         Raises:
             ValueError: ``config`` uses another spread rule.
         """
         if config.spread.rule != self.rule:
             raise ValueError(f"these parameters are for rule {self.rule!r}, the scenario uses {config.spread.rule!r}")
-        return with_params(config, self.params)
+        return with_params(config, self.all_params)
 
 
 def load_calibrated(path: str | Path | None = None) -> CalibratedParams:
@@ -725,8 +1191,14 @@ def calibrated_params(
     *,
     status: Literal["calibrated", "synthetic"],
     command: str,
+    fixed: Mapping[str, FixedParameter] | None = None,
 ) -> CalibratedParams:
-    """The record of a finished study, ready for :func:`write_calibrated`."""
+    """The record of a finished study, ready for :func:`write_calibrated`.
+
+    ``fixed`` are the parameters held during the study (already in ``config.spread.params``);
+    they are recorded with their sources and applied by :meth:`CalibratedParams.apply`.
+    """
+    fixed = dict(fixed or {})
     best = study.best
     assert best.objective is not None
     points = [
@@ -760,6 +1232,7 @@ def calibrated_params(
         package_version=__version__,
         created_utc=dt.datetime.now(dt.UTC),
         command=command,
+        fixed=fixed,
     )
     source = (
         f"WP 3.1 study on {target.description}: {len(study.trials)} trials x {len(study.seeds)} seeds"
@@ -767,7 +1240,130 @@ def calibrated_params(
         else f"SYNTHETIC - a test of the method, not a calibration of the model: {target.description}"
     )
     return CalibratedParams(
-        status=status, source=source, rule=config.spread.rule, params=dict(best.params), provenance=provenance
+        status=status,
+        source=source,
+        rule=config.spread.rule,
+        params=dict(best.params),
+        fixed={k: v.value for k, v in fixed.items()},
+        provenance=provenance,
+    )
+
+
+def _score(ev: Evaluation | None) -> FireScore:
+    if ev is None or ev.objective is None:
+        return FireScore(objective=None, overlap=None, arrival=None)
+    return FireScore(objective=ev.objective, overlap=float(np.mean(ev.overlap)), arrival=float(np.mean(ev.arrival)))
+
+
+def joint_calibrated_params(
+    fires: Sequence[StudyFire],
+    study: JointStudyResult,
+    surface: Sequence[JointEvaluation],
+    space: Mapping[str, ParameterBound],
+    weights: tuple[float, float],
+    *,
+    status: Literal["calibrated", "synthetic"],
+    command: str,
+    fixed: Mapping[str, FixedParameter] | None = None,
+    wind: WindMode | None = None,
+) -> CalibratedParams:
+    """The record of a finished joint study (:func:`run_joint_study`), ready for :func:`write_calibrated`.
+
+    ``provenance.fitted_on`` names the fires (for a real fire, its region), ``provenance.fires``
+    holds each fire's window, observations and terms at the best parameters, and every surface
+    point its per-fire scores. With one fire the top-level fields are those of
+    :func:`calibrated_params`, so a single-fire record reads as before.
+
+    Args:
+        fires: The fires of the study, in its order.
+        study: The finished study.
+        surface: The objective surface around the optimum (may be empty).
+        space: Bounds of the searched parameters.
+        weights: ``(w_overlap, w_arrival)``, dimensionless.
+        status: ``"calibrated"`` (real fires) or ``"synthetic"``.
+        command: The command that ran the study.
+        fixed: Parameters held during the study, with their sources.
+        wind: Wind input of the real fires (:data:`WindMode`); None for synthetic fires.
+    """
+    fixed = dict(fixed or {})
+    best = study.best
+    objective = best.objective
+    assert objective is not None
+    names = [f.name for f in fires]
+    per_best = best.per_fire()
+    fit_fires = []
+    for f in fires:
+        ev = per_best[f.name]
+        assert ev.objective is not None
+        fit_fires.append(
+            FitFire(
+                name=f.name,
+                target=f.target.description,
+                window_hours=f.target.window_s / 3600.0,
+                ignition_s=f.target.ignition_s,
+                observed_cells=int(np.count_nonzero(f.target.observed)),
+                n_detections=len(f.target.detections),
+                final_perimeter=f.final_perimeter,
+                objective=ev.objective,
+                overlap=float(np.mean(ev.overlap)),
+                arrival=float(np.mean(ev.arrival)),
+                n_rejected=study.rejected_by.get(f.name, 0),
+            )
+        )
+    points = [
+        SurfacePoint(
+            params=p.params,
+            objective=p.objective,
+            overlap=None if p.objective is None else float(np.mean(p.overlap)),
+            arrival=None if p.objective is None else float(np.mean(p.arrival)),
+            fires={n: _score(p.per_fire().get(n)) for n in names},
+        )
+        for p in surface
+    ]
+    single = len(fires) == 1
+    description = fires[0].target.description if single else "joint: " + "; ".join(f.target.description for f in fires)
+    config = fires[0].config
+    code = model_provenance(config)
+    provenance = CalibrationProvenance(
+        target=description,
+        rule=config.spread.rule,
+        window_hours=fit_fires[0].window_hours if single else None,
+        ignition_s=fit_fires[0].ignition_s if single else None,
+        observed_cells=sum(f.observed_cells for f in fit_fires),
+        n_detections=sum(f.n_detections for f in fit_fires),
+        seeds=list(study.seeds),
+        sampler_seed=study.sampler_seed,
+        n_trials=len(study.trials),
+        n_rejected=study.n_rejected,
+        objective=objective,
+        overlap=float(np.mean(best.overlap)),
+        arrival=float(np.mean(best.arrival)),
+        weights={"overlap": weights[0], "arrival": weights[1]},
+        bounds=dict(space),
+        surface=points,
+        git_commit=code["git_commit"],
+        package_version=__version__,
+        created_utc=dt.datetime.now(dt.UTC),
+        command=command,
+        fitted_on=names,
+        wind=wind,
+        fixed=fixed,
+        fires=fit_fires,
+    )
+    what = description if single else f"{len(fires)} fires, shared parameters ({description})"
+    source = (
+        f"{'WP 3.1' if single else 'WP 3.5 joint'} study on {what}: "
+        f"{len(study.trials)} trials x {len(study.seeds)} seeds"
+        if status == "calibrated"
+        else f"SYNTHETIC - a test of the method, not a calibration of the model: {what}"
+    )
+    return CalibratedParams(
+        status=status,
+        source=source,
+        rule=config.spread.rule,
+        params=dict(best.params),
+        fixed={k: v.value for k, v in fixed.items()},
+        provenance=provenance,
     )
 
 

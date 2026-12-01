@@ -81,3 +81,24 @@ parameters:
       log: false
       units: s/m
       source: "PLACEHOLDER - team choice: Alexandridis et al. (2008) c2 = 0.131 s/m times the plan's lb_scale range [0.5, 2]"
+# Wind input of every real fire (WP 3.5; one rule for all fires of a joint study):
+#   field    - the per-cell HRRR field (wind_field.npz, WP 3.4); the single point if the region has none
+#   centroid - the single-point HRRR series of weather.yaml, sampled at the grid centroid
+#   ignition - the HRRR wind at the recorded ignition cell, from the field hour by hour, uniform over the grid
+wind:
+  value: field
+  source: "WP 3.4 default of wildfire_sim.calibration.real_fire (docs/root_cause_fire_a.md section 6); docs/scope_decision.md S3 leaves the choice to the screening"
+# Rule parameters held at a cited value instead of searched (WP 3.5), per rule, e.g.
+#   rothermel:
+#     lb_scale: {value: 1.0, units: dimensionless, source: "Anderson (1983) length-to-breadth ratio as published"}
+# A held parameter leaves the search space and is applied to every run and to the calibrated record.
+fixed: {}
+# Per-region settings (WP 3.5); a region not listed, or a setting not given, takes the defaults
+# above (window_hours) or refuses (final_perimeter_target: a fire without daily perimeters is
+# scored against its final MTBS perimeter only with this opt-in, docs/scope_decision.md S2).
+regions:
+  silverado_2020:
+    final_perimeter_target:
+      value: true
+      source: "docs/scope_decision.md S2: fire B has no daily perimeters (NIFC's archive starts in 2022); its final MTBS perimeter, scored as in WP 3.3 (docs/validation.md section 11), is the only perimeter there is"
+      note: "the final perimeter includes the growth after the window and the effect of suppression, which the runs do not have; the target is labelled so"

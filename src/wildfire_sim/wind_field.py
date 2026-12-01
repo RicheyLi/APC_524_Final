@@ -38,6 +38,7 @@ from typing import Any
 
 import numpy as np
 
+from wildfire_sim.config import WeatherConfig
 from wildfire_sim.grid import WindField
 from wildfire_sim.types import FloatArray
 
@@ -220,6 +221,43 @@ class WindFieldSeries:
             self._cache[k] = cached
         return cached
 
+    def at_cell(self, row: int, col: int) -> tuple[FloatArray, FloatArray]:
+        """Every hour's wind at one grid cell, as :meth:`at` gives it there.
+
+        The east and north components are interpolated to the cell with the bilinear weights of
+        :meth:`components`, then turned into speed and bearing and perturbed as in :meth:`at`, so
+        hour ``k`` of the result is ``at(times_s[k])`` at ``(row, col)`` (to rounding: the
+        arithmetic is the same, on ``(T,)`` arrays instead of ``(H, W)`` ones).
+
+        Args:
+            row, col: The cell, 0-based (row 0 is the grid's north edge).
+
+        Returns:
+            ``(T,)`` float64 speed, m/s, and ``(T,)`` float64 "from" bearing, degrees in [0, 360).
+
+        Raises:
+            IndexError: The cell is outside the grid.
+        """
+        h, w = self.shape
+        if not (0 <= row < h and 0 <= col < w):
+            raise IndexError(f"cell ({row}, {col}) is outside the {h} x {w} grid")
+        i0, j0, fi, fj = (a[row, col] for a in self._weights)
+
+        def interp(a: FloatArray) -> FloatArray:
+            # the form of components(): a + f (b - a), nested, on the (T,) series of the four nodes
+            a = a.astype(np.float64)
+            top = a[:, i0, j0] + fj * (a[:, i0, j0 + 1] - a[:, i0, j0])
+            bottom = a[:, i0 + 1, j0] + fj * (a[:, i0 + 1, j0 + 1] - a[:, i0 + 1, j0])
+            return top + fi * (bottom - top)
+
+        speed, direction = wind_from_components(interp(self.u), interp(self.v))
+        if self.speed_factor != 1.0:
+            speed = speed * self.speed_factor
+        if self.direction_offset_deg != 0.0:
+            direction = (direction + self.direction_offset_deg) % 360.0
+            direction = np.where(direction >= 360.0, 0.0, direction)
+        return speed, direction
+
     def perturbed(self, speed_factor: float = 1.0, direction_offset_deg: float = 0.0) -> WindFieldSeries:
         """This series with every cell's speed times ``speed_factor`` and ``direction_offset_deg``
         (degrees) added to every cell's "from" bearing, on top of any perturbation it already has."""
@@ -281,6 +319,38 @@ def load_wind_field(path: str | Path) -> WindFieldSeries:
         path=p,
         sha256=hashlib.sha256(raw).hexdigest(),
     )
+
+
+def point_weather(weather: WeatherConfig, field: WindFieldSeries, cell: tuple[int, int]) -> WeatherConfig:
+    """``weather`` with its wind replaced, every hour, by the field's wind at one cell.
+
+    The result is a single-point series (``wind_field`` None): the wind of ``cell`` blows over
+    the whole grid. It is used for the ignition-point wind of :func:`wildfire_sim.calibration.real_fire`
+    (the HRRR wind where the fire started, instead of at the grid centroid where ``weather.yaml``
+    was sampled). Its breakpoints are the union of the series' and the field's times, so at every
+    simulated time ``t`` the wind is the field's hour in force at ``t`` (:meth:`WindFieldSeries.at_cell`,
+    the components interpolated, never the bearings) and every other variable (moistures,
+    temperature, humidity) is the point of ``weather`` in force at ``t``, unchanged. A run with it
+    therefore sees, at ``cell``, exactly the wind a run with the field sees there.
+
+    Args:
+        weather: The region's single-point series (``weather.yaml``); its own ``wind_field`` is ignored.
+        field: The region's wind field, on the same simulated time axis.
+        cell: ``(row, col)`` whose wind is taken.
+
+    Returns:
+        A validated :class:`~wildfire_sim.config.WeatherConfig` without a wind field.
+    """
+    speed, direction = field.at_cell(*cell)
+    series = weather.to_series()
+    times = sorted({float(p.time_s) for p in weather.series} | {float(t) for t in field.times_s})
+    points = []
+    for t in times:
+        k = int(np.searchsorted(series.times_s, t, side="right")) - 1
+        h = field.index_at(t)
+        base = weather.series[k].model_dump()
+        points.append({**base, "time_s": t, "wind_speed": float(speed[h]), "wind_direction": float(direction[h])})
+    return WeatherConfig.model_validate({"series": points, "wind_field": None})
 
 
 def wind_field_for(config: Any) -> WindFieldSeries | None:

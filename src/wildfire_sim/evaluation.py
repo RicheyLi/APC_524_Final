@@ -54,6 +54,7 @@ import multiprocessing
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -186,6 +187,9 @@ class ParameterRecord:
         path: The calibrated file.
         sha256: Hex SHA-256 of the file's bytes.
         calibrated_on: The study's target (``provenance.target``), None for a placeholder.
+        fitted_on: The fires the parameters were fitted on (:attr:`CalibratedParams.fitted_on`).
+        fixed: Parameters held at a value during the study (applied with ``params``).
+        wind: Wind input the study used (``provenance.wind``), None if not recorded.
     """
 
     status: ParamStatus
@@ -195,6 +199,9 @@ class ParameterRecord:
     path: str
     sha256: str
     calibrated_on: str | None
+    fitted_on: tuple[str, ...] = ()
+    fixed: dict[str, float] = dataclass_field(default_factory=dict)
+    wind: str | None = None
 
     @classmethod
     def read(cls, record: CalibratedParams, path: str | Path) -> ParameterRecord:
@@ -207,6 +214,9 @@ class ParameterRecord:
             path=str(path),
             sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
             calibrated_on=None if record.provenance is None else record.provenance.target,
+            fitted_on=tuple(record.fitted_on),
+            fixed=dict(record.fixed),
+            wind=None if record.provenance is None else record.provenance.wind,
         )
 
     def warning(self) -> str | None:
@@ -221,12 +231,19 @@ class ParameterRecord:
 def check_not_tuned_on(record: CalibratedParams, region: str) -> None:
     """Refuse parameters calibrated on ``region`` itself (fire B is tested without retuning).
 
+    A record of a joint study names its fires in ``provenance.fitted_on``; an earlier record has
+    only its target, ``"region <name>, <hours> h"``.
+
     Raises:
-        ValueError: The study's target is ``region``.
+        ValueError: ``region`` is one of the fires the parameters were fitted on.
     """
-    if record.provenance is not None and record.provenance.target.startswith(f"region {region},"):
+    p = record.provenance
+    if p is None:
+        return
+    fitted_on = getattr(p, "fitted_on", None) or []
+    if region in fitted_on or p.target.startswith(f"region {region},"):
         raise ValueError(
-            f"these parameters were calibrated on {region} itself ({record.provenance.target!r}); "
+            f"these parameters were calibrated on {region} itself ({p.target!r}); "
             "the test fire must be run with fire A's parameters, unchanged (docs/plan.md section 7)"
         )
 
