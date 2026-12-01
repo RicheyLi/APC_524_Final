@@ -57,7 +57,8 @@ f = w_o\,(1 - J) + w_a\,\frac{\overline{\varepsilon}}{t_1 - t_0}
 - `J` is the Jaccard overlap between the simulated burned cells and the cells inside a daily
   perimeter posted by `t_1`. Daily perimeters, not the final MTBS perimeter, because a real
   fire is fought and its final perimeter includes the effect of suppression, which would bias the
-  rate low (section 7, the suppression confound). A fire without daily perimeters is refused.
+  rate low (section 7, the suppression confound). A fire without daily perimeters is refused,
+  unless it is opted in to its final perimeter (section *Several fires*).
 - `eps` is the mean arrival-interval error of the VIIRS first detections up to `t_1`
   (`metrics.arrival_interval_error`): zero when the earliest simulated arrival within the 375 m
   footprint falls between the last clear overpass and the detecting one, the distance to the
@@ -161,6 +162,68 @@ capped for every `lb_scale` above 0.83) the objectives at `lb_scale` 1, 1.5 and 
 (counted in each run's `lb_capped_cell_hours`) determines its multiplier but not its shape;
 check that count before reading a calibrated `lb_scale`. Fire B, a Santa Ana fire, will very
 likely spend its main run above the cap (`docs/plan.md` section 13).
+
+## Several fires, the wind input and held parameters (WP 3.5)
+
+The calibration of WP 3.1 fits fire A alone. WP 3.5 makes the fit transferable: the spread
+parameters are **shared** by the fires and fitted jointly, each fire keeping only its
+data-derived inputs (grid, weather, ignition and window), and the fit on one fire can be tested
+on the other. None of these options changes a result unless asked for: the defaults reproduce
+the WP 3.1 study.
+
+- **Joint objective.** `calibration.run_joint_study` takes several fires
+  (`calibration.StudyFire`, each with its scenario and target). A parameter set is run on every
+  fire with the same fixed seeds; its objective is the mean over the fires of each fire's
+  objective `f` above (averaged over the seeds), so each fire counts once whatever its size. A
+  run reaching the grid edge on any fire rejects the trial. With one fire the study is the
+  single-fire study, trial for trial (tested). The record (`configs/calibrated_<regions>.yaml`)
+  names the fires it was fitted on (`provenance.fitted_on`), each fire's window, observations and
+  terms at the optimum (`provenance.fires`), the trials each fire rejected, and per surface point
+  each fire's objective and terms.
+- **Wind input** (`wind` in `configs/calibration.yaml`, `--wind` on the calibration, validation
+  and sweep scripts; one value for every fire of a study): `field`, the per-cell HRRR field of
+  WP 3.4 (the default; the single point where a region has no field); `centroid`, the single
+  HRRR series of `weather.yaml`, sampled at the grid centroid (`--no-wind-field` is an alias);
+  `ignition`, the HRRR wind at the recorded ignition cell, uniform over the grid. The ignition
+  series is read from the region's field, hour by hour, at the ignition cell, with the field's
+  own bilinear interpolation of the east and north components (never of bearings), so a run
+  sees at the ignition exactly the wind a run with the field sees there
+  (`wind_field.point_weather`); the moistures, temperature and humidity of `weather.yaml` are
+  kept. This is the data rule behind the +20 degree rotation of
+  [root_cause_fire_a.md](root_cause_fire_a.md): the rotation was the difference between the
+  centroid's and the ignition's HRRR wind, so nothing is fitted or typed in.
+- **Fire B's target.** Fire B has no daily perimeters. With the per-region opt-in
+  `regions.silverado_2020.final_perimeter_target` (or `--final-perimeter`) its observed mask is
+  the final MTBS perimeter, the mask WP 3.3 validates it against, with the VIIRS detections of
+  the window. The target's description says "final MTBS perimeter, includes suppression": that
+  mask includes growth after the window and the effect of suppression, so the overlap term is
+  a weaker target than a daily perimeter ([scope_decision.md](scope_decision.md), S2).
+- **Per-region windows.** `regions.<name>.window_hours` overrides `window_hours` for one region.
+- **Held parameters.** A parameter listed under `fixed.<rule>` with a value and a source (for
+  example `lb_scale: 1.0`, Anderson's 1983 ratio as published) leaves the search space; it is
+  applied to every run and written to the record's `fixed`, which `CalibratedParams.apply`
+  applies with the fitted ones. With one free parameter the surface is a line.
+
+```sh
+# joint fit of both fires (shared parameters), one wind rule for both
+uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024 silverado_2020 \
+    --wind ignition --cache-root data/cache --out configs/calibrated_joint.yaml
+# leave one out: fit on each fire alone (configs/calibrated.yaml for fire A,
+# configs/calibrated_silverado_2020.yaml for fire B), or the same with --leave-one-out
+uv run --extra fast --extra opt --extra geo python scripts/calibrate.py lake_2024 --wind ignition
+uv run --extra fast --extra opt --extra geo python scripts/calibrate.py silverado_2020 --wind ignition
+# test: each fire with the joint fit (in-sample) and with the other fire's fit (transfer)
+uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --in-sample \
+    --calibrated configs/calibrated_joint.yaml --tag joint
+uv run --extra fast --extra geo python scripts/validate.py lake_2024 \
+    --calibrated configs/calibrated_silverado_2020.yaml --tag transfer
+```
+
+Without `--out`, a fit on fire A alone writes `configs/calibrated.yaml` (as before) and any other
+set of regions `configs/calibrated_<regions>.yaml`, so the joint and single-fire fits do not
+overwrite each other. The validation takes the wind the record was calibrated with unless
+`--wind` is given, refuses a test fire (role B) parameters fitted on it unless `--in-sample`,
+and says in its summary whether a run is in-sample or a transfer.
 
 ## Fire A
 
