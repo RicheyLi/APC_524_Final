@@ -446,6 +446,26 @@ def test_study_reproduces_and_records_in_storage(tmp_path: Path) -> None:
         assert space["ros_multiplier"].low <= t.params["ros_multiplier"] <= space["ros_multiplier"].high
 
 
+def test_study_in_storage_resumes_after_an_interruption(tmp_path: Path) -> None:
+    """A study interrupted after some trials resumes from its storage: the stored trials are kept
+    (with their evaluations, not re-run) and only the missing ones run; a stored study of another
+    setup (seeds, weights or bounds) is refused rather than mixed in."""
+    pytest.importorskip("optuna")
+    config = flat_fire(0.0, size=61, offset=10, window_s=2700.0)
+    target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
+    space = _method_settings().space("rothermel")
+    storage = f"sqlite:///{tmp_path / 'study.db'}"
+    kw = {"seeds": [1], "weights": (0.5, 0.5), "sampler_seed": 11, "storage": storage, "study_name": "s"}
+    first = run_study(config, target, space, n_trials=2, **kw)  # ty: ignore[invalid-argument-type]
+    seen: list[int] = []
+    resumed = run_study(config, target, space, n_trials=5, progress=lambda n, ev: seen.append(n), **kw)  # ty: ignore[invalid-argument-type]
+    assert seen == [2, 3, 4] and len(resumed.trials) == 5 and resumed.trials[:2] == first.trials
+    again = run_study(config, target, space, n_trials=5, progress=lambda n, ev: seen.append(n), **kw)  # ty: ignore[invalid-argument-type]
+    assert seen == [2, 3, 4] and again.trials == resumed.trials  # complete: nothing runs
+    with pytest.raises(ValueError, match="different setup"):
+        run_study(config, target, space, n_trials=5, **{**kw, "seeds": [2]})  # ty: ignore[invalid-argument-type]
+
+
 def test_trials_reaching_the_edge_are_rejected_not_scored() -> None:
     """WP 3.1 acceptance. On a small grid many multipliers carry the fire to the edge: those trials
     are counted as rejected and never chosen; if every trial is rejected the study fails."""

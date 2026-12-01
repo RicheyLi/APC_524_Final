@@ -70,9 +70,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import hashlib
 import importlib
 import importlib.util
 import itertools
+import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -736,7 +738,9 @@ def run_study(
         grid: Starting grid; None builds it once from ``config.grid``.
         storage: Optuna storage URL (e.g. ``sqlite:///runs/calibration.db``) that keeps a record
             of the study; None keeps it in memory only.
-        study_name: Name of the study in ``storage``; it must not exist there yet.
+        study_name: Name of the study in ``storage``. If it exists there (an interrupted study)
+            it is resumed: its finished trials are kept and only the missing ones run
+            (:func:`_optimize`).
         progress: Called after every trial with its number and evaluation.
 
     Raises:
@@ -752,6 +756,7 @@ def run_study(
         storage=storage,
         study_name=study_name,
         progress=progress,
+        setup=_setup([(config, target)], space, seeds, weights, sampler_seed),
     )
     return StudyResult(_best(trials), tuple(trials), tuple(int(s) for s in seeds), sampler_seed)
 
@@ -765,10 +770,18 @@ def _optimize[E: (Evaluation, JointEvaluation)](
     storage: str | None,
     study_name: str | None,
     progress: Callable[[int, E], None] | None,
+    setup: str | None = None,
 ) -> list[E]:
     """Run an Optuna study minimizing ``score(params).objective``; every trial's evaluation, in order.
 
     A trial whose evaluation has ``objective`` None (the edge rule) is pruned, not scored.
+
+    Each finished trial stores its evaluation in the storage, so a named study that already
+    exists there (one interrupted by a crash) is resumed: its finished trials are kept, not run
+    again, and only ``n_trials`` minus their number run. A trial left running by the crash is
+    ignored. The resumed sampler is reseeded with ``sampler_seed``, so its later proposals differ
+    from those of an uninterrupted study; every trial is still scored the same way. ``setup``
+    (:func:`_setup`) is stored with the study, and a stored study with another setup is refused.
 
     Raises:
         ImportError: optuna is not installed.
@@ -788,6 +801,7 @@ def _optimize[E: (Evaluation, JointEvaluation)](
         params = {name: trial.suggest_float(name, b.low, b.high, log=b.log) for name, b in space.items()}
         ev = score(params)
         evaluations[trial.number] = ev
+        trial.set_user_attr("evaluation", _encode_evaluation(ev))
         if progress is not None:
             progress(trial.number, ev)
         if ev.objective is None:
@@ -804,8 +818,24 @@ def _optimize[E: (Evaluation, JointEvaluation)](
         sampler=optuna.samplers.TPESampler(seed=sampler_seed, multivariate=True),
         storage=storage,
         study_name=study_name,
+        load_if_exists=storage is not None and study_name is not None,
     )
-    study.optimize(objective, n_trials=n_trials)
+    if setup is not None:
+        stored = study.user_attrs.get("setup")
+        if stored is None and study.trials:
+            raise ValueError(f"study {study_name!r} in {storage} records no setup; it cannot be resumed safely")
+        if stored is not None and stored != setup:
+            raise ValueError(
+                f"study {study_name!r} in {storage} was run with a different setup (fires, seeds, weights, bounds "
+                "or scenario); choose another --study-name"
+            )
+        study.set_user_attr("setup", setup)
+    done = optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED
+    for t in study.trials:
+        if t.state in done and "evaluation" in t.user_attrs:
+            evaluations[t.number] = _decode_evaluation(t.user_attrs["evaluation"])
+    if n_trials > len(evaluations):
+        study.optimize(objective, n_trials=n_trials - len(evaluations))
     trials = [evaluations[n] for n in sorted(evaluations)]
     if not any(t.objective is not None for t in trials):
         raise RuntimeError(
@@ -813,6 +843,64 @@ def _optimize[E: (Evaluation, JointEvaluation)](
             "small for the window or the bounds allow too fast a fire; no parameters were written"
         )
     return trials
+
+
+def _setup(
+    problems: Sequence[tuple[ScenarioConfig, Target]],
+    space: Mapping[str, ParameterBound],
+    seeds: Sequence[int],
+    weights: tuple[float, float],
+    sampler_seed: int,
+    names: Sequence[str] | None = None,
+) -> str:
+    """A digest of what a study scores, so a stored study is resumed only by the same study."""
+    fires = [
+        {
+            "config": config.model_dump(mode="json"),
+            "observed": hashlib.sha256(np.ascontiguousarray(target.observed).tobytes()).hexdigest(),
+            "shape": list(target.observed.shape),
+            "detections": [list(map(float, d)) for d in target.detections],
+            "window": [target.ignition_s, target.window_end_s, target.footprint_m],
+        }
+        for config, target in problems
+    ]
+    data = {
+        "fires": fires,
+        "names": None if names is None else list(names),
+        "space": {k: b.model_dump(mode="json") for k, b in space.items()},
+        "seeds": [int(s) for s in seeds],
+        "weights": [float(w) for w in weights],
+        "sampler_seed": int(sampler_seed),
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _encode_evaluation(ev: Evaluation | JointEvaluation) -> dict[str, Any]:
+    """A JSON-able form of an evaluation, stored with its trial (:func:`_decode_evaluation`)."""
+    if isinstance(ev, JointEvaluation):
+        return {"params": ev.params, "names": list(ev.names), "fires": [_encode_evaluation(f) for f in ev.fires]}
+    return {
+        "params": ev.params,
+        "objective": ev.objective,
+        "overlap": list(ev.overlap),
+        "arrival": list(ev.arrival),
+        "reached_edge_s": ev.reached_edge_s,
+    }
+
+
+def _decode_evaluation(data: Mapping[str, Any]) -> Any:
+    """The evaluation stored by :func:`_encode_evaluation`."""
+    if "names" in data:
+        return JointEvaluation(
+            dict(data["params"]), tuple(data["names"]), tuple(_decode_evaluation(f) for f in data["fires"])
+        )
+    return Evaluation(
+        dict(data["params"]),
+        data["objective"],
+        tuple(data["overlap"]),
+        tuple(data["arrival"]),
+        data["reached_edge_s"],
+    )
 
 
 def _best[E: (Evaluation, JointEvaluation)](trials: Sequence[E]) -> E:
@@ -1038,6 +1126,9 @@ def run_joint_study(
         storage=storage,
         study_name=study_name,
         progress=progress,
+        setup=_setup(
+            [(f.config, f.target) for f in built], space, seeds, weights, sampler_seed, [f.name for f in built]
+        ),
     )
     return JointStudyResult(_best(trials), tuple(trials), tuple(int(s) for s in seeds), sampler_seed)
 
