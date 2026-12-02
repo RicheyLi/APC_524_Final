@@ -962,6 +962,18 @@ for fires without daily perimeters, optionally a fitted break-strength factor), 
 the remaining deficit. The plan, the decisions it needs (with recommended defaults) and the
 deficit are in [scope_decision.md](scope_decision.md).
 
+**WP 3.5 (transferable calibration, branch `wp-3.5-transferable-calibration`)** carried out a
+reduced form of that plan (outcome at the top of [scope_decision.md](scope_decision.md)): no
+per-fire fitted corrections; the shared settings screened on both fires
+([screening_wp35.md](screening_wp35.md)); one `ros_multiplier` fitted jointly on both fires
+(0.374, `lb_scale` held at 1.0) and on each alone (0.355, 0.405) for a leave-one-out transfer
+test ([calibration.md](calibration.md)). In 200-run ensembles the mean Jaccard rises from 0.397
+to 0.429 on fire A and from 0.417 to 0.426 on fire B (in-sample), the runs at the grid edge fall
+from 19 and 24 to 4 and 1, and the arrival errors grow by about 2.5 h; each fire's own fit, transferred, scores
+the other 0.003 (fire B) and 0.014 (fire A) below the joint fit and at least as well as the WP 3.1
+fit ([validation.md](validation.md) section 11.5). M2 is still not
+met; the deficit of scope_decision.md section 5 remains.
+
 3.1 built (branch `wp-3.1-calibration`): `wildfire_sim.calibration` and `scripts/calibrate.py`,
 settings in `configs/calibration.yaml`. The `"rothermel"` rule takes the two calibrated
 parameters through `spread.params`: `ros_multiplier` (head rate, and with it Byram's intensity
@@ -1006,11 +1018,20 @@ daily perimeters, so its overlap is against the final perimeter only. `--compare
 Rothermel against Alexandridis. Exercised end to end only on a synthetic observed fire on the
 crop and with stubbed observations. No published simulation of either fire has been looked for.
 
+3.5 built (branch `wp-3.5-transferable-calibration`): a wind input per real fire (`field`,
+`centroid` or `ignition`), an opt-in final-perimeter target for a fire without daily perimeters,
+a joint study of several fires with shared parameters and `--leave-one-out`, parameters held at a
+cited value, per-region windows, and studies that resume from their Optuna storage after a crash.
+The screening fixed weights 0.75 / 0.25, `lb_scale` 1.0 and the `centroid` wind; the calibration
+ran 30 trials x 2 seeds per study (one free parameter). Results above and in
+[validation.md](validation.md) section 11.5.
+
 | WP | Files | Consumes | Deliverable | Acceptance |
 | --- | --- | --- | --- | --- |
 | 3.1 | `scripts/calibrate.py`, `configs/calibrated.yaml`, `docs/performance.md` | 2.1 (a-d), 1.10, 1.11, 2.6-2.9, optuna | First, `scripts/bench.py` on the fire A grid over the early-growth window, recorded in `docs/performance.md`; trial and seed counts are chosen from it. Then an Optuna study on fire A over the spread-rate multiplier in [0.3, 3] and ellipse `lb_scale` in [0.5, 2] (and `ros_base`, `c2` for the Alexandridis rule), minimizing a weighted sum of (1 - Jaccard at the end of the early-growth window) and normalized arrival-interval error (section 7), averaged over fixed seeds; writes best parameters and the objective evaluated on a grid around them | Runs on the committed crop in CI with 3 trials x 2 seeds (marked `slow`); on a synthetic "observed" fire generated with known parameters, recovers them within 10 %, and the recovered values agree within 10 % when that fire's wind blows along a grid axis, at 13.3, at 22.5 and at 45 degrees to it; a trial in which any run reaches the grid edge is rejected, not scored |
 | 3.2 | `scripts/sensitivity.py`, `docs/sensitivity.md` | 1.6, 2.1 | Morris screening of burned area and head arrival time over wind speed, wind direction, 1-h and live moisture, rate multiplier, kernel shape and stencil | Ranks a deliberately inert parameter last; figures regenerate from the script |
 | 3.3 | `docs/validation.md`, `notebooks/validation.ipynb` | 3.1, 3.2 | Fire A (calibrated) and fire B (not retuned): burn-probability map vs. observed perimeter, arrival-time scatter, metrics table with intervals, objective surface, discussion of the suppression confound; Rothermel vs. Alexandridis; comparison with published simulations of the same fires where they exist | Figures regenerate from a script |
+| 3.5 | `wildfire_sim.calibration` (wind input, final-perimeter target, joint study, held parameters, resumable studies), `scripts/calibrate.py`, `scripts/validate.py`, `scripts/sweep_eval.py`, `scripts/screen_summary.py`, `configs/calibration.yaml`, `configs/calibrated_joint.yaml`, `configs/calibrated_lake_2024.yaml`, `configs/calibrated_silverado_2020.yaml`, `docs/screening_wp35.md` | 3.1, 3.3, 3.4 | Shared calibration settings screened on both fires; `ros_multiplier` fitted jointly on fires A and B and on each alone; 200-run validations of the WP 3.1 record (before), the joint record (after) and each single-fire record on the other fire (transfer) | Settings adopted by a rule fixed before the screening; no per-fire fitted correction; the WP 3.1 record kept; before, after and transfer reported with intervals on both fires, fire B's after labelled in-sample |
 
 ### Phase 4 - Suppression and strategy search
 

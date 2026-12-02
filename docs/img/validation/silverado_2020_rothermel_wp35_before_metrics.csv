@@ -1,0 +1,15 @@
+metric,comparison,statistic,value,lower,upper,n_runs,units,note
+runs_reaching_edge,grid edge,count,24,nan,nan,200,runs,"lower bounds on their fires, left out of every other row; milestone M2 requires 0"
+jaccard,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.456119,nan,nan,176,dimensionless,"includes suppression, which the runs do not have"
+jaccard,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.417414,0.41198,0.422767,176,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.626486,nan,nan,176,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.587986,0.582313,0.593496,176,dimensionless,"includes suppression, which the runs do not have"
+arrival_inside_fraction,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",0.142105,0.133286,0.151278,176,fraction,
+arrival_error_median,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",13.4814,12.468,14.527,176,h,
+arrival_error_mean,192 VIIRS first detections in the window,"mean over runs, bootstrap interval",19.9273,19.544,20.3263,176,h,
+burned_area,runs inside the grid,"mean, Student-t interval",4802.58,4684.55,4920.61,176,ha,
+burned_area,all runs,mean (lower bound),5075.91,nan,nan,200,ha,includes 24 runs cut short at the grid edge: a lower bound
+runs_for_precision,"burned area, half-width <= 0.05 of the mean",count,45,nan,nan,176,runs,enough
+lb_capped_cell_hours,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",4735.24,4531.43,4938.83,176,cell-h,
+runs_capped_fraction,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",1,1,1,176,fraction,
+breaches,breaks (WP 2.9),"mean over runs, bootstrap interval",702.034,674.943,729.068,176,breaks,

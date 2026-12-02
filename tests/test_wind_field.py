@@ -27,6 +27,7 @@ from wildfire_sim.types import StencilSize, get_stencil
 from wildfire_sim.wind_field import (
     WindFieldSeries,
     load_wind_field,
+    point_weather,
     save_wind_field,
     wind_field_for,
     wind_from_components,
@@ -392,9 +393,12 @@ def _sweep() -> ModuleType:
     return module
 
 
-@pytest.mark.parametrize("no_field", [False, True])
+@pytest.mark.parametrize(
+    ("no_field", "wind_args"),
+    [(False, ["--wind", "field"]), (True, ["--no-wind-field"]), (True, ["--wind", "centroid"]), (True, [])],
+)
 def test_sweep_eval_smoke(
-    tmp_path: Path, fixture_grid_path: Path, monkeypatch: pytest.MonkeyPatch, no_field: bool
+    tmp_path: Path, fixture_grid_path: Path, monkeypatch: pytest.MonkeyPatch, no_field: bool, wind_args: list[str]
 ) -> None:
     grid = Grid.load(fixture_grid_path)
     series = uniform_series(grid.shape, *components(3.0, 270.0))
@@ -405,29 +409,120 @@ def test_sweep_eval_smoke(
 
     def fake_real_fire(name: str, hours: float, **kwargs: Any) -> Any:
         asked.update(kwargs)
-        extra = {} if not kwargs.get("wind_field", True) else {"wind_field": str(path)}
+        extra = {} if kwargs["wind"] == "centroid" else {"wind_field": str(path)}
         config = _scenario(fixture_grid_path, "rothermel", 3.0, 270.0, **extra)
         config = config.model_copy(update={"duration_s": 600.0})
-        return SimpleNamespace(config=config, grid=grid)
+        return SimpleNamespace(config=config, grid=grid, wind=kwargs["wind"])
 
     observed = np.zeros(grid.shape, dtype=bool)
     observed[8:13, 10:18] = True
 
-    def fake_target(fire: Any, footprint_m: float) -> Target:
+    def fake_target(fire: Any, footprint_m: float, *, final_perimeter_ok: bool = False) -> Target:
         return Target(observed, (), 0.0, 600.0, footprint_m, "fake")
 
     monkeypatch.setattr(module, "real_fire", fake_real_fire)
     monkeypatch.setattr(module, "observed_target", fake_target)
     out = tmp_path / "sweep.json"
     argv = ["lake_2024", "--multipliers", "1.0", "--dt", "10", "--out", str(out), "--wind-scale", "1.2"]
-    assert module.main([*argv, "--no-wind-field"] if no_field else argv) == 0
+    assert module.main([*argv, *wind_args]) == 0
     import json
 
     record = json.loads(out.read_text(encoding="utf-8"))
-    assert asked["wind_field"] is (not no_field)
+    assert asked["wind"] == ("centroid" if no_field else "field") == record["wind"]
+    assert record["wind_at_ignition_cell"][0]["speed_m_s"] == pytest.approx(3.0 * 1.2)  # --wind-scale, either wind
     assert record["best"]["ros_multiplier"] == 1.0 and 0 <= record["best"]["jaccard"] <= 1
     assert set(record["observed_sectors"]) == set(module.SECTORS)
     if no_field:
         assert record["wind_field"] is None
     else:
         assert record["wind_field"]["speed_factor"] == 1.2 and record["wind_field"]["path"] == str(path)
+
+
+# ----------------------------------------------------------------------------- the ignition-point wind (WP 3.5)
+
+
+def _gradient_series(shape: tuple[int, int], hours: int = 6) -> WindFieldSeries:
+    """A 3 x 4 node window whose wind turns across it and in time, with bearings either side of north.
+
+    Node ``(i, j)`` at hour ``k`` blows from ``350 + 7 j + 3 k - 5 i`` degrees (so some nodes are
+    east of north, some west: the bilinear interpolation of the components must wrap through 0)
+    at ``2 + j + 0.5 k`` m/s. Cells are spread unevenly over the window.
+    """
+    h, w = shape
+    u = np.empty((hours, 3, 4), np.float32)
+    v = np.empty_like(u)
+    for k in range(hours):
+        for i in range(3):
+            for j in range(4):
+                u[k, i, j], v[k, i, j] = components(2.0 + j + 0.5 * k, (350.0 + 7 * j + 3 * k - 5 * i) % 360.0)
+    ci, cj = np.meshgrid(np.linspace(0.05, 1.8, h) ** 1.1, np.linspace(0.0, 3.0, w), indexing="ij")
+    return WindFieldSeries(np.arange(hours) * 3600.0, u, v, ci.astype(np.float32), cj.astype(np.float32))
+
+
+def _bearing_gap(a: Any, b: Any) -> Any:
+    return np.abs((np.asarray(a) - np.asarray(b) + 180.0) % 360.0 - 180.0)
+
+
+def test_at_cell_is_the_field_at_that_cell_every_hour() -> None:
+    series = _gradient_series((9, 11))
+    directions = []
+    for cell in ((0, 0), (4, 5), (8, 10), (7, 2)):
+        speed, direction = series.at_cell(*cell)
+        assert speed.shape == direction.shape == (series.n_times,)
+        for k, t in enumerate(series.times_s):
+            f = series.at(float(t))
+            assert speed[k] == pytest.approx(f.speed[cell], abs=1e-12)
+            assert _bearing_gap(direction[k], f.direction_from[cell]) < 1e-9
+        directions.extend(direction)
+    directions = np.asarray(directions)
+    assert np.any(directions > 355.0) and np.any(directions < 5.0)  # the wrap-around through north is exercised
+    assert np.all((directions >= 0.0) & (directions < 360.0))
+    turned = series.perturbed(1.5, 20.0)
+    s2, d2 = turned.at_cell(4, 5)
+    assert np.allclose(s2, 1.5 * series.at_cell(4, 5)[0]) and np.all(
+        _bearing_gap(d2, series.at_cell(4, 5)[1] + 20) < 1e-9
+    )
+    with pytest.raises(IndexError, match="outside"):
+        series.at_cell(9, 0)
+
+
+def test_point_weather_takes_the_ignition_wind_and_keeps_the_rest() -> None:
+    """Every hour's wind is the field's at the cell; moistures and the rest are the series' own,
+    on the union of the two time axes (here the series has a breakpoint at 1.5 h the field lacks)."""
+    series = _gradient_series((9, 11))
+    points = [
+        {"time_s": 0.0, "wind_speed": 9.0, "wind_direction": 80.0, "moisture_1h": 0.05, "temperature_c": 30.0},
+        {"time_s": 5400.0, "wind_speed": 7.0, "wind_direction": 70.0, "moisture_1h": 0.04, "relative_humidity": 0.2},
+        {"time_s": 7200.0, "wind_speed": 1.0, "wind_direction": 10.0, "moisture_1h": 0.08, "moisture_live_herb": 0.9},
+    ]
+    weather = WeatherConfig.model_validate({"series": points, "wind_field": "somewhere.npz"})
+    cell = (6, 3)
+    out = point_weather(weather, series, cell)
+    assert out.wind_field is None
+    times = [p.time_s for p in out.series]
+    assert times == sorted({*series.times_s.tolist(), 5400.0})
+    speed, direction = series.at_cell(*cell)
+    base, out_series = weather.to_series(), out.to_series()
+    for t in [*times, 100.0, 5500.0, 20000.0]:
+        got, want = out_series.at(t), base.at(t)
+        f = series.at(t)
+        assert got.wind_speed == pytest.approx(f.speed[cell], abs=1e-12)
+        assert _bearing_gap(got.wind_direction, f.direction_from[cell]) < 1e-9
+        for name in ("moisture_1h", "moisture_10h", "moisture_100h", "moisture_live_herb", "moisture_live_woody"):
+            assert getattr(got, name) == getattr(want, name)
+        assert (got.temperature_c, got.relative_humidity) == (want.temperature_c, want.relative_humidity)
+    assert out.series[0].wind_speed == float(speed[0]) and out.series[0].wind_direction == float(direction[0])
+
+
+def test_ignition_wind_run_matches_the_field_at_a_uniform_field(fixture_grid_path: Path) -> None:
+    """With a field that is the same everywhere, the ignition-point series is that wind, so the run is
+    bit-identical to the run with the field (and to the plain series)."""
+    grid = Grid.load(fixture_grid_path)
+    series = uniform_series(grid.shape, *components(6.0, 300.0), hours=2)
+    config = _scenario(fixture_grid_path, "rothermel", 0.0, 0.0)
+    weather = point_weather(config.weather, series, (10, 10))
+    pointed = config.model_copy(update={"weather": weather})
+    a = run(pointed, seed=3)
+    b = run(config, seed=3, wind_field=series)
+    assert a.burned_mask.sum() > 10
+    assert np.array_equal(a.arrival_time, b.arrival_time, equal_nan=True)

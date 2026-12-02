@@ -1,0 +1,120 @@
+status: calibrated
+source: 'single-fire study (WP 3.5 leave-one-out) on region silverado_2020, 48 h, final MTBS perimeter, includes
+  suppression: 30 trials x 2 seeds'
+rule: rothermel
+params:
+  ros_multiplier: 0.40542834444543696
+fixed:
+  lb_scale: 1.0
+provenance:
+  target: region silverado_2020, 48 h, final MTBS perimeter, includes suppression
+  rule: rothermel
+  window_hours: 48.0
+  ignition_s: 24540.0
+  observed_cells: 57585
+  n_detections: 192
+  seeds:
+  - 4334430513956379144
+  - 2440950710608614359
+  sampler_seed: 0
+  n_trials: 30
+  n_rejected: 13
+  objective: 0.5004836262838491
+  overlap: 0.5362340682597604
+  arrival: 0.3932323003561151
+  weights:
+    overlap: 0.75
+    arrival: 0.25
+  bounds:
+    ros_multiplier:
+      low: 0.3
+      high: 3.0
+      log: true
+      units: dimensionless
+      source: docs/plan.md WP 3.1 (spread-rate multiplier in [0.3, 3])
+      note: 'sampled on a log scale: a factor of 2 too fast and too slow are equally
+        far apart'
+  surface:
+  - params:
+      ros_multiplier: 0.3243426755563496
+    objective: 0.5315824709589061
+    overlap: 0.5584571997097525
+    arrival: 0.4509582847063669
+    fires:
+      silverado_2020:
+        objective: 0.5315824709589061
+        overlap: 0.5584571997097525
+        arrival: 0.4509582847063669
+  - params:
+      ros_multiplier: 0.36488551000089325
+    objective: 0.5163841275600944
+    overlap: 0.5485404096225944
+    arrival: 0.4199152813725943
+    fires:
+      silverado_2020:
+        objective: 0.5163841275600944
+        overlap: 0.5485404096225944
+        arrival: 0.4199152813725943
+  - params:
+      ros_multiplier: 0.40542834444543696
+    objective: 0.5004836262838491
+    overlap: 0.5362340682597604
+    arrival: 0.3932323003561151
+    fires:
+      silverado_2020:
+        objective: 0.5004836262838491
+        overlap: 0.5362340682597604
+        arrival: 0.3932323003561151
+  - params:
+      ros_multiplier: 0.44597117888998067
+    objective: 0.5113970548521231
+    overlap: 0.5562992411360477
+    arrival: 0.3766904960003494
+    fires:
+      silverado_2020:
+        objective: 0.5113970548521231
+        overlap: 0.5562992411360477
+        arrival: 0.3766904960003494
+  - params:
+      ros_multiplier: 0.4865140133345243
+    objective: 0.527103999031923
+    overlap: 0.5806182427129171
+    arrival: 0.3665612679889405
+    fires:
+      silverado_2020:
+        objective: 0.527103999031923
+        overlap: 0.5806182427129171
+        arrival: 0.3665612679889405
+  git_commit: b77a268cb03be490ff91b0cddfa6c269e801f058
+  package_version: 0.1.0
+  created_utc: '2026-12-01T08:46:54.641012Z'
+  command: scripts/calibrate.py silverado_2020 --trials 30 --cache-root /home/riche/APC_524_Final/data/cache
+    --storage sqlite:////home/riche/APC_524_Final/runs/wp35/cal_silverado.db --study-name
+    silverado_only --out configs/calibrated_silverado_2020.yaml
+  fitted_on:
+  - silverado_2020
+  wind: centroid
+  fixed:
+    lb_scale:
+      value: 1.0
+      units: dimensionless
+      source: 'Anderson, H. E. (1983), Predicting wind-driven wild land fire size
+        and shape, USDA Forest Service Res. Pap. INT-305: the length-to-breadth ratio
+        as published (lb_scale 1). Held in WP 3.5 (docs/screening_wp35.md): with the
+        multiplier refitted jointly it is not worse than lb_scale fitted over {0.641,
+        1.0, 1.5} (mean J 0.461 against 0.460; fire A 0.460 against 0.458, fire B
+        0.461 against 0.461) and removes a fitted parameter'
+      note: WP 3.1 fitted 0.641 on fire A alone; with 0.641 held the joint fit gives
+        mean J 0.452 (fire A 0.475, fire B 0.428, docs/screening_wp35.md)
+  fires:
+  - name: silverado_2020
+    target: region silverado_2020, 48 h, final MTBS perimeter, includes suppression
+    window_hours: 48.0
+    ignition_s: 24540.0
+    observed_cells: 57585
+    n_detections: 192
+    final_perimeter: true
+    objective: 0.5004836262838491
+    overlap: 0.5362340682597604
+    arrival: 0.3932323003561151
+    n_rejected: 13

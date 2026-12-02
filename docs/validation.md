@@ -1,4 +1,4 @@
-# Validation (WP 3.3)
+# Validation (WP 3.3, WP 3.5)
 
 How the calibrated model is tested against the two validation fires: which fires and why, what
 the test can and cannot show, how the suppression of the real fires is kept out of the score,
@@ -14,6 +14,14 @@ grid edge, and 9 % and 14 % of the VIIRS detections fall inside their observed i
 fires burn about the right extent in partly the wrong place, which points to the wind more than
 the spread rate. The Alexandridis results are confounded: that rule's fires cannot cross a road
 or other break (section 11.2). No published simulation of either fire was found (section 9).
+
+**WP 3.5 (section 11.5):** with one spread-rate multiplier fitted jointly on both fires
+(`lb_scale` held at Anderson's 1.0, weights 0.75 / 0.25), the mean Jaccard rises to 0.43 on
+fire A and 0.43 on fire B, the runs at the grid edge fall from 19 and 24 to 4 and 1, and fire
+A's burned area falls from 1.79 to 1.33 times the observed; the arrival errors grow. Each fire's
+own fit scores the other fire within 0.003 (fire B) and 0.014 (fire A) of the joint fit, and
+at least as well as the WP 3.1 fit. M2 is still not met, and both fires still burn partly in
+the wrong place.
 
 Units: times in s (windows and arrival errors in h where stated), areas in ha, lengths in m;
 overlaps, ratios and the calibration factors are dimensionless.
@@ -418,6 +426,163 @@ uv run python scripts/validate.py --compare docs/img/validation/silverado_2020_r
 
 The regions and observations are not committed (`data/` is git-ignored); step 1 rebuilds them.
 `notebooks/validation.ipynb` displays whatever the output directory holds.
+
+### 11.5 WP 3.5: joint calibration, before and after, and the transfer test
+
+Run on 2026-12-01 on an 8-core x86-64 machine under WSL2 (Linux, Python 3.12.16, numba engine,
+2-3 worker processes), commits `b77a268`-`13fe75f` (the model code is the same in both). Each
+ensemble is 200 runs with the validation seeds (`base_seed` 20261117) and the input perturbations
+of section 4, the centroid wind, fire A over 48.5 h against its 48.1 h daily perimeter, fire B
+over 48 h against its final MTBS perimeter. Six ensembles, one per parameter record and fire (no
+two records share their parameters to three significant figures, so none was reused):
+
+| Ensemble | Record (`configs/`) | Parameters | Fitted on | Status of the test |
+| --- | --- | --- | --- | --- |
+| A before | `calibrated.yaml` (WP 3.1) | m 0.383, `lb_scale` 0.641 | A | in-sample |
+| A after | `calibrated_joint.yaml` | m 0.374, `lb_scale` 1.0 (held) | A and B | in-sample |
+| A transfer | `calibrated_silverado_2020.yaml` | m 0.405, `lb_scale` 1.0 (held) | B | out of sample |
+| B before | `calibrated.yaml` (WP 3.1) | m 0.383, `lb_scale` 0.641 | A | out of sample (the WP 3.3 test) |
+| B after | `calibrated_joint.yaml` | m 0.374, `lb_scale` 1.0 (held) | A and B | **in-sample** (`--in-sample`) |
+| B transfer | `calibrated_lake_2024.yaml` | m 0.355, `lb_scale` 1.0 (held) | A | out of sample |
+
+| Metric | A before | A after (joint) | A transfer (B's fit) | B before | B after (joint) | B transfer (A's fit) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Runs reaching the grid edge (of 200) | 19 | **4** | 11 | 24 | **1** | **0** |
+| Jaccard, mean over runs [95 % CI] | 0.397 [0.389, 0.405] | **0.429** [0.421, 0.436] | 0.418 [0.410, 0.426] | 0.417 [0.412, 0.423] | **0.426** [0.420, 0.432] | 0.423 [0.416, 0.430] |
+| Jaccard, consensus mask | 0.427 | **0.473** | 0.454 | 0.456 | 0.451 | 0.443 |
+| Burned area / observed [95 % CI] | 1.79 [1.71, 1.88] | 1.33 [1.26, 1.40] | 1.50 [1.43, 1.58] | 0.93 [0.90, 0.95] | 0.81 [0.79, 0.83] | 0.78 [0.76, 0.80] |
+| Burned area, runs on the grid (ha) | 12,020 | 8,900 | 10,080 | 4,800 | 4,210 | 4,040 |
+| Median VIIRS arrival error, h [95 % CI] | 10.1 [9.6, 10.6] | 12.7 [12.2, 13.2] | 11.7 [11.2, 12.2] | 13.5 [12.5, 14.5] | 16.0 [14.8, 17.1] | 17.2 [16.1, 18.4] |
+| Detections inside their interval | 8.7 % | 6.2 % | 7.3 % | 14.2 % | 13.4 % | 12.6 % |
+| Jaccard against the final MTBS perimeter (A only) | 0.335 | 0.283 | 0.301 | | | |
+| Paired difference of the mean Jaccard against "before" (same seeds) [95 % CI] | | +0.039 [+0.032, +0.046] | +0.026 [+0.023, +0.030] | | +0.010 [+0.005, +0.015] | +0.005 [-0.001, +0.012] |
+| Paired difference against "after" (same seeds) [95 % CI] | | | -0.014 [-0.017, -0.011] | | | -0.003 [-0.005, -0.001] |
+| Lattice cap: capped cell-hours per run | 1,010 | 5,040 | 5,345 | 4,735 | 7,410 | 7,313 |
+
+The observed area is fire A's 48.1 h perimeter (6,699 ha) and fire B's final perimeter (5,183
+ha; its ratio is the burned area over that, computed from `_metrics.csv`, as fire B has no daily
+area ratio). The paired differences compare the twin runs of two ensembles (the same seed, so
+the same link thresholds and input perturbations; `scripts/paired_runs.py`), over the seeds that
+stayed inside the grid in both, with a bootstrap interval that resamples the pairs: much
+tighter than the separate intervals, because most of the run-to-run spread is shared. They
+leave out the runs at the edge in either ensemble, so they can differ from the difference of the
+two means (fire A, after against before: +0.039 paired over 181 seeds, +0.032 between the
+means, the after mean including 15 fast runs the before ensemble lost at the edge). Every other
+number is in
+`docs/img/validation/<region>_rothermel_wp35_<before|joint|transfer>_metrics.csv` and
+`_summary.json`; intervals as in section 11.
+
+**Reproducing the "before".** Fire A's ensemble reproduces the WP 3.3 ensemble of section 11.1
+run for run: all 200 rows of `_runs.csv` are identical to those made on the Apple M4 in WP 3.3.
+Fire B's does not, quite: mean Jaccard 0.417 [0.412, 0.423] against WP 3.3's 0.416 [0.411,
+0.422], consensus 0.456 against 0.453, 702 breaches per run against 754, the same 24 runs at
+the edge. The seeds and the perturbations are the same; 171 of the 200 runs burn a different
+area (by up to 129 ha; 34 ha more on average). It is not the code: the WP 3.3 code (commit
+`fb9f81b`) on this machine reproduces the new runs exactly (4 runs checked). Fire B's region was rebuilt on
+this machine on 2026-11-30 for the screening (`manifest.json`, `built_utc`), and fire A's was not;
+the difference is most likely in that build's inputs (the breaches point to the break layer,
+which comes from OpenStreetMap as downloaded on the day), though the WP 3.3 summary did not
+record the region's hashes, so this is not confirmed. The difference is within the interval and
+does not change any conclusion; the before / after comparison above uses the same build for both.
+
+**What changed.**
+
+- **Overlap.** The joint record raises fire A's mean Jaccard by 0.032 (0.397 to 0.429, intervals
+  disjoint; +0.039 [0.032, 0.046] paired) and its consensus Jaccard by 0.046. On fire B the
+  mean rises by 0.009 (0.417 to 0.426, intervals overlapping; +0.010 [0.005, 0.015] paired) and
+  the consensus Jaccard falls by 0.005. **On fire B the gain is small, and it is in-sample**: the
+  joint record was fitted on fire B.
+- **Edge runs.** From 19 to 4 on fire A and from 24 to 1 on fire B. The before ensembles left
+  their fastest 10-12 % of runs (19 and 24 of 200) out of every metric; the after ensembles nearly all count. That
+  makes the after numbers less selected, and is a gain in itself: milestone M2 asks for none.
+- **Size.** Fire A's overprediction shrinks from 1.79 to 1.33 times the observed area; fire B
+  goes from 0.93 to 0.81 times its final perimeter (which includes growth after the window).
+- **Arrivals get worse.** The median arrival error rises by 2.6 h on fire A and 2.5 h on fire B,
+  and fewer detections fall inside their interval. This is the trade the weights state (0.75 on
+  the overlap): a slower fire with fewer false alarms reaches the detected cells later. It is
+  reported, not hidden.
+- **The lattice cap binds more.** With `lb_scale` 1.0 instead of 0.641 the fire ellipse is
+  longer, so more cells hit the 2.1 cap: fire A's capped cell-hours rise five-fold and fire B's
+  by about half. Where the cap binds, the fire's shape is the lattice's, not Anderson's (section 7).
+- **Not changed:** where the fires go wrong (section 11.1). Fire A still does not reach its
+  day-2 south-eastern lobe and still burns well outside its perimeter west and south-west of the
+  ignition; fire B still misses
+  the western and southern lobes behind a straight break edge.
+
+**Transfer.** Each fire's own fit, applied unchanged to the other fire:
+
+- **Fire A's fit on fire B** (m 0.355): mean Jaccard 0.423 [0.416, 0.430], no run at the edge.
+  Paired, 0.003 [0.001, 0.005] below the joint record's (in-sample) and 0.005 [-0.001, 0.012]
+  above the WP 3.1 record's (not resolved). A fit on fire A alone, transferred, does at least as
+  well on fire B as the WP 3.1 fit did, with no edge runs instead of 24.
+- **Fire B's fit on fire A** (m 0.405): mean Jaccard 0.418 [0.410, 0.426], 11 runs at the edge.
+  Paired, 0.014 [0.011, 0.017] below the joint record's and 0.026 [0.023, 0.030] above the WP
+  3.1 record's (both of those were fitted on fire A). Its faster fire burns 1.50 times the
+  observed area and reaches the edge more often.
+
+So the transfer costs something, and the ensembles resolve it: 0.003 on fire B and 0.014 on fire
+A, against the joint fit. Both transferred fits still score at least as well as the WP 3.1
+record on the receiving fire, with fewer edge runs. The cost is larger on fire A, mostly because
+fire A's overlap falls faster above its optimum than fire B's does below its own (the surfaces in
+`docs/calibration.md`); fire B's optimum (0.405) is 14 % above fire A's (0.355), about the
+precision with which each is known. Two fires of one fuel group (shrub and grass, southern
+California) are one test; this is evidence that one factor serves both fires at a small cost,
+not that it transfers to other fuels or regions.
+
+**Against the screening.** The screening estimated Jaccard 0.460 on both fires at m 0.383 (4
+seeds, no input perturbation, [screening_wp35.md](screening_wp35.md)). The ensembles score lower
+(0.43), most likely because they perturb the wind speed, direction, moisture and rate in every
+run (section 4), which spreads the runs around the calibrated fire, and use 200 other seeds; the screening's baseline (0.421 and
+0.427) likewise exceeds the before ensembles (0.397 and 0.417). The gain predicted by the
+screening (+0.04 on fire A, +0.03 on fire B) shows in the ensembles as +0.03 on fire A and +0.01
+on fire B.
+
+**Caveats.**
+
+- **Fire B's target includes suppression.** Its only perimeter is the final MTBS one, which
+  includes the fire's growth after the window and the effect of suppression, which the runs do
+  not have (section 3). A fitted multiplier absorbs that too; fire B's overlap is a weaker target
+  than fire A's daily perimeter.
+- **Fire B after is in-sample.** Its only out-of-sample numbers are the before and transfer
+  columns.
+- **One parameter, two fires.** The joint fit has one free parameter and two targets; a
+  sharper test needs a third fire.
+- **The arrival error rose** on both fires (above).
+- **Fire A's burned-area precision.** The joint ensemble needs 219 runs for a 5 % half-width on
+  the burned area (196 on the grid) and the transfer ensemble 204 (189), so their areas are known
+  to about 5.3 % and 5.2 %; the other metrics are unaffected.
+- **The deficit remains** ([scope_decision.md](scope_decision.md) section 5): the wind speed
+  along the terrain below the HRRR's 3 km (fire A's day-1 head speed), fire A's day-2
+  south-eastern lobe grown in local circulations, fire B's Santa Ana shape drawn rounder than
+  its wind by the lattice cap, spotting across breaks (fire B's western and southern lobes) and
+  suppression on both. None of them is touched by a multiplier, and M2 is not met.
+
+The commands (the calibrations are in `docs/calibration.md`, *Joint calibration of fires A and
+B*; `--wind centroid` is needed for the WP 3.1 record only, which does not record its wind):
+
+```sh
+C=data/cache
+uv run --extra fast --extra geo python scripts/validate.py lake_2024 --cache-root $C --workers 2 \
+    --calibrated configs/calibrated.yaml --wind centroid --tag wp35_before
+uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --cache-root $C --workers 1 \
+    --calibrated configs/calibrated.yaml --wind centroid --tag wp35_before
+uv run --extra fast --extra geo python scripts/validate.py lake_2024 --cache-root $C --workers 2 \
+    --calibrated configs/calibrated_joint.yaml --tag wp35_joint
+uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --cache-root $C --workers 1 \
+    --calibrated configs/calibrated_joint.yaml --in-sample --tag wp35_joint
+uv run --extra fast --extra geo python scripts/validate.py lake_2024 --cache-root $C --workers 3 \
+    --calibrated configs/calibrated_silverado_2020.yaml --tag wp35_transfer
+uv run --extra fast --extra geo python scripts/validate.py silverado_2020 --cache-root $C --workers 1 \
+    --calibrated configs/calibrated_lake_2024.yaml --tag wp35_transfer
+```
+
+Wall time: 2 h 49 min (A before, 2 workers), 2 h 40 min (A after, 2 workers), 1 h 45 min (A
+transfer, 3 workers), 1 h 58 min, 2 h 10 min and 2 h 4 min (fire B, one worker each); about 22
+core-hours in all, with at most three worker processes at a time (each holds 1.2-1.6 GB on fire
+A's grid; the machine has 7.7 GB).
+
+![Burn probability, fire A, joint record](img/validation/lake_2024_rothermel_wp35_joint_burn_probability.png)
+![Burn probability, fire B, joint record](img/validation/silverado_2020_rothermel_wp35_joint_burn_probability.png)
 
 ## 12. What the tests check (offline)
 

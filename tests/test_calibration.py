@@ -32,6 +32,7 @@ import yaml
 
 from wildfire_sim.calibration import (
     CalibratedParams,
+    CalibrationSettings,
     Evaluation,
     RealFire,
     StudyResult,
@@ -115,9 +116,30 @@ def ellipse_target(config: ScenarioConfig, truth: dict[str, float], footprint_m:
     return Target(~np.isnan(arrival), tuple(detections), 0.0, window, footprint_m, "analytic ellipse")
 
 
+def _method_settings() -> CalibrationSettings:
+    """Settings of the WP 3.1 method tests: both Rothermel parameters free and equal weights.
+
+    The committed file holds ``lb_scale`` and weights the overlap since WP 3.5
+    (docs/screening_wp35.md); the method is tested as it was designed, on two free parameters.
+    """
+    s = load_calibration_settings()
+    half = s.weight_overlap.model_copy(update={"value": 0.5})
+    return s.model_copy(update={"fixed": {}, "weight_overlap": half, "weight_arrival": half})
+
+
+def _method_settings_file(tmp_path: Path) -> Path:
+    """:func:`_method_settings` as a file, for ``scripts/calibrate.py --settings``."""
+    raw = yaml.safe_load((configs_dir() / "calibration.yaml").read_text(encoding="utf-8"))
+    raw["fixed"] = {}
+    raw["weight_overlap"]["value"] = raw["weight_arrival"]["value"] = 0.5
+    path = tmp_path / "calibration_wp31.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return path
+
+
 def _recover(head_bearing: float, analytic: bool, n_trials: int) -> dict[str, float]:
     """Best parameters of a study on the synthetic fire of :func:`flat_fire` (run in a worker process)."""
-    settings = load_calibration_settings()
+    settings = _method_settings()
     config = flat_fire(head_bearing)
     footprint, interval = float(settings.footprint_m.value), float(settings.overpass_interval_s.value)
     if analytic:
@@ -156,7 +178,7 @@ def _check_recovery(found: list[dict[str, float]]) -> None:
 
 def test_settings_hold_the_plan_bounds_and_cite_every_value() -> None:
     s = load_calibration_settings()
-    space = s.space("rothermel")
+    space = s.parameters["rothermel"]  # every bound, searched or held
     assert (space["ros_multiplier"].low, space["ros_multiplier"].high, space["ros_multiplier"].log) == (0.3, 3.0, True)
     assert (space["lb_scale"].low, space["lb_scale"].high) == (0.5, 2.0)
     assert set(s.space("alexandridis")) == {"ros_base", "c2"}
@@ -164,6 +186,7 @@ def test_settings_hold_the_plan_bounds_and_cite_every_value() -> None:
     raw = yaml.safe_load((configs_dir() / "calibration.yaml").read_text(encoding="utf-8"))
     cited = [v for v in raw.values() if isinstance(v, dict) and "value" in v]
     cited += [b for rule in raw["parameters"].values() for b in rule.values()]
+    cited += [p for rule in raw.get("fixed", {}).values() for p in rule.values()]
     assert cited and all(v["source"] for v in cited)
     assert int(s.truth_seed.value) not in s.seeds()
     with pytest.raises(KeyError, match="constant"):
@@ -174,8 +197,8 @@ def test_settings_hold_the_plan_bounds_and_cite_every_value() -> None:
     ("old", "new", "message"),
     [
         (
-            '  value: 0.5\n  units: dimensionless\n  source: "PLACEHOLDER',
-            '  value: -0.5\n  units: dimensionless\n  source: "PLACEHOLDER',
+            "weight_overlap:\n  value: 0.75\n",
+            "weight_overlap:\n  value: -0.75\n",
             "weights",
         ),
         ("  value: 100\n", "  value: 100.5\n", "whole number"),
@@ -300,7 +323,7 @@ def test_lb_scale_is_not_identified_above_the_lattice_cap() -> None:
 def test_objective_surface_is_a_clipped_grid_around_the_center() -> None:
     config = flat_fire(0.0, size=61, offset=10, window_s=2700.0)
     target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
-    space = load_calibration_settings().space("rothermel")
+    space = _method_settings().space("rothermel")
     center = {"ros_multiplier": 1.5, "lb_scale": 1.9}
     surface = objective_surface(config, target, center, space, [-0.1, 0.0, 0.1], [1], (0.5, 0.5))
     pairs = {(round(p.params["ros_multiplier"], 6), round(p.params["lb_scale"], 6)) for p in surface}
@@ -352,7 +375,7 @@ def test_committed_calibrations_are_fire_a_studies_inside_their_bounds(filename:
     assert prov is not None and prov.target == "region lake_2024, 48.5 h"
     assert prov.window_hours == load_calibration_settings().window_hours.value  # the default reproduces it
     assert prov.n_trials == 100 and len(prov.seeds) == 2 and len(prov.surface) == 25
-    space = load_calibration_settings().space(rule)
+    space = load_calibration_settings().parameters[rule]  # the WP 3.1 study searched every bound
     assert set(record.params) == set(space)
     for name, value in record.params.items():
         assert space[name].low < value < space[name].high  # an optimum on a bound is not a calibration
@@ -371,7 +394,7 @@ def test_calibrated_record_applies_only_to_its_rule() -> None:
 def test_record_round_trips_and_keeps_the_provenance(tmp_path: Path) -> None:
     config = flat_fire(0.0, size=61, offset=10, window_s=2700.0)
     target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
-    space = load_calibration_settings().space("rothermel")
+    space = _method_settings().space("rothermel")
     best = evaluate(config, TRUTH, target, [1], (0.5, 0.5))
     rejected = Evaluation({"ros_multiplier": 3.0, "lb_scale": 1.0}, None, (), (), 1200.0)
     study = StudyResult(best, (rejected, best), (1,), 0)
@@ -393,7 +416,7 @@ def test_study_reproduces_and_records_in_storage(tmp_path: Path) -> None:
     pytest.importorskip("optuna")
     config = flat_fire(0.0, size=61, offset=10, window_s=2700.0)
     target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
-    space = load_calibration_settings().space("rothermel")
+    space = _method_settings().space("rothermel")
     seen: list[int] = []
     one = run_study(
         config,
@@ -423,13 +446,33 @@ def test_study_reproduces_and_records_in_storage(tmp_path: Path) -> None:
         assert space["ros_multiplier"].low <= t.params["ros_multiplier"] <= space["ros_multiplier"].high
 
 
+def test_study_in_storage_resumes_after_an_interruption(tmp_path: Path) -> None:
+    """A study interrupted after some trials resumes from its storage: the stored trials are kept
+    (with their evaluations, not re-run) and only the missing ones run; a stored study of another
+    setup (seeds, weights or bounds) is refused rather than mixed in."""
+    pytest.importorskip("optuna")
+    config = flat_fire(0.0, size=61, offset=10, window_s=2700.0)
+    target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
+    space = _method_settings().space("rothermel")
+    storage = f"sqlite:///{tmp_path / 'study.db'}"
+    kw = {"seeds": [1], "weights": (0.5, 0.5), "sampler_seed": 11, "storage": storage, "study_name": "s"}
+    first = run_study(config, target, space, n_trials=2, **kw)  # ty: ignore[invalid-argument-type]
+    seen: list[int] = []
+    resumed = run_study(config, target, space, n_trials=5, progress=lambda n, ev: seen.append(n), **kw)  # ty: ignore[invalid-argument-type]
+    assert seen == [2, 3, 4] and len(resumed.trials) == 5 and resumed.trials[:2] == first.trials
+    again = run_study(config, target, space, n_trials=5, progress=lambda n, ev: seen.append(n), **kw)  # ty: ignore[invalid-argument-type]
+    assert seen == [2, 3, 4] and again.trials == resumed.trials  # complete: nothing runs
+    with pytest.raises(ValueError, match="different setup"):
+        run_study(config, target, space, n_trials=5, **{**kw, "seeds": [2]})  # ty: ignore[invalid-argument-type]
+
+
 def test_trials_reaching_the_edge_are_rejected_not_scored() -> None:
     """WP 3.1 acceptance. On a small grid many multipliers carry the fire to the edge: those trials
     are counted as rejected and never chosen; if every trial is rejected the study fails."""
     pytest.importorskip("optuna")
     config = flat_fire(0.0, size=61, offset=10, window_s=3600.0)
     target, _ = synthetic_target(config, TRUTH, seed=3, overpass_interval_s=900.0, footprint_m=375.0)
-    space = load_calibration_settings().space("rothermel")
+    space = _method_settings().space("rothermel")
     study = run_study(config, target, space, n_trials=12, seeds=[1, 2], weights=(0.5, 0.5), sampler_seed=0)
     assert 0 < study.n_rejected < len(study.trials) == 12
     assert not study.best.rejected and study.best.objective is not None
@@ -523,7 +566,7 @@ def test_script_runs_on_the_committed_crop(tmp_path: Path, capsys: pytest.Captur
     out = tmp_path / "calibrated.yaml"
     argv = ["--synthetic", str(scenario), "--weather", str(FIXTURES / "lake_2024_weather.yaml")]
     argv += ["--truth", "ros_multiplier=1.2", "--truth", "lb_scale=1.1", "--window-hours", "1"]
-    argv += ["--trials", "3", "--seeds", "2", "--out", str(out)]
+    argv += ["--trials", "3", "--seeds", "2", "--out", str(out), "--settings", str(_method_settings_file(tmp_path))]
     assert _script().main(argv) == 0
     text = capsys.readouterr().out
     assert "best of 3 trials" in text and "objective surface" in text
@@ -537,8 +580,9 @@ def test_script_runs_on_the_committed_crop(tmp_path: Path, capsys: pytest.Captur
 def test_script_rejects_a_truth_that_names_other_parameters(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     scenario = tmp_path / "flat.yaml"
     scenario.write_text(yaml.safe_dump(flat_fire(0.0).model_dump(mode="json")), encoding="utf-8")
+    settings = _method_settings_file(tmp_path)
     with pytest.raises(SystemExit) as stop:
-        _script().main(["--synthetic", str(scenario), "--truth", "ros_multiplier=1.2"])
+        _script().main(["--synthetic", str(scenario), "--truth", "ros_multiplier=1.2", "--settings", str(settings)])
     assert stop.value.code == 2 and "--truth must give exactly" in capsys.readouterr().err
     with pytest.raises(SystemExit) as stop:
         _script().main(["--synthetic", str(scenario), "--truth", "ros_multiplier"])
