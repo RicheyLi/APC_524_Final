@@ -59,8 +59,8 @@ start_time_utc: "2016-08-13T16:00:00-07:00"   # stored as 2016-08-13T23:00:00Z
 
 The field is optional and does not change the simulation. `ScenarioConfig.time_at(t_s)` returns
 the datetime of a simulated time in UTC (or `None` without a start), and the start is written
-to `provenance.json` as `start_time_utc`. The data pipeline uses it to line up hourly weather,
-satellite overpasses and aircraft daylight with simulated seconds.
+to `provenance.json` as `start_time_utc`. The data pipeline uses it to line up hourly weather
+and satellite overpasses with simulated seconds.
 
 ## Run an ensemble
 

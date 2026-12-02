@@ -26,7 +26,7 @@ from wildfire_sim.config import ScenarioConfig, load_scenario
 from wildfire_sim.data import build_grid
 from wildfire_sim.ensemble import run_ensemble
 
-app = typer.Typer(help="Cellular-automaton wildfire spread and suppression model.", no_args_is_help=True)
+app = typer.Typer(help="Cellular-automaton wildfire spread model.", no_args_is_help=True)
 console = Console()
 
 # Errors raised by bad input (scenario contents, grid files, output paths); anything else is a bug
@@ -69,7 +69,6 @@ def validate(
     table.add_row("dt / duration", f"{cfg.dt_s:g} s / {cfg.duration_s:g} s ({cfg.n_steps} steps)")
     table.add_row("stencil", str(cfg.stencil))
     table.add_row("weather points", str(len(cfg.weather.series)))
-    table.add_row("suppression policy", cfg.suppression.policy)
     table.add_row("seed", str(cfg.seed))
     if build:
         try:

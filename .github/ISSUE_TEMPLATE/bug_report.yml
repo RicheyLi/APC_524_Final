@@ -30,7 +30,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: "Wildfire Spread and Suppression Model version"
+      label: "wildfire-sim version"
       placeholder: "0.1.0"
     validations:
       required: true

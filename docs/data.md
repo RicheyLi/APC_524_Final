@@ -215,8 +215,8 @@ uv run python scripts/demo_real_fire.py silverado_2020 --hours 12
 It prints the simulated and observed burned area, their overlap (Jaccard and Sorensen), the
 share of VIIRS detections whose interval contains the simulated arrival and the median error,
 and writes a map to `runs/demo_<region>.png`. About a minute per simulated day of fire A with the
-Numba engine (`uv sync --extra fast`). These runs are **not calibrated** (Phase 3) and have no
-suppression (Phase 4). With HRRR weather (2026-11-15) Silverado's 12-hour run burns 4,404 ha
+Numba engine (`uv sync --extra fast`). These runs are **not calibrated** (Phase 3), and the model
+has no suppression while the real fires were fought. With HRRR weather (2026-11-15) Silverado's 12-hour run burns 4,404 ha
 south-west before the Santa Ana, against 5,183 ha inside the final perimeter (Jaccard 0.45; 27 %
 of detections inside their interval). The Lake Fire's 24-hour run puts 60 % of detections inside
 their interval (median error 0.0 h) but burns far too much: 27,089 ha, reaching the grid's edge

@@ -1,6 +1,6 @@
 # Scope decision: the wind limitation and the plan for the best fit
 
-**Status: for the team to decide.** Written 2026-11-27 after the Phase 3 runs (WP 3.1, 3.3), the
+**Status: decided (WP 3.5, 2026-12-01; outcome below).** Written 2026-11-27 after the Phase 3 runs (WP 3.1, 3.3), the
 parameter sweep and WP 3.4; revised the same day with the two goals below. The evidence is in
 [root_cause_fire_a.md](root_cause_fire_a.md).
 
@@ -164,8 +164,8 @@ What **can** be corrected is a uniform error of the wind's *direction* at the fi
 best single change was a 20 deg rotation (section 2.3). That is addition S1 below. It does not
 make the head faster, so the speed deficit stays (section 5).
 
-Spotting (WP 6.1) and suppression (Phase 4) are later work packages of the plan. They are not
-the cause of fire A's day-1 error, but both contribute to the deficit (section 5).
+Spotting and suppression are not modelled. They are not the cause of fire A's day-1 error, but
+both contribute to the deficit (section 5).
 
 ## 4. Plan to maximise the Jaccard (goal 2)
 
@@ -252,15 +252,15 @@ What will remain after section 4, by fire, and what each part would need.
 | --- | --- | --- |
 | **Head speed on day 1** | The fire ran about 11 km in under 10 h; with the HRRR wind at the cells the uncalibrated head reaches 6.9 km. A calibration then either leaves the head late or widens the whole fire to reach it. | Terrain-channelled wind below 3 km (section 3). A direction offset does not change speed; a uniform speed factor makes the fit worse. |
 | **Day-2 south-east lobe** | 18,238 cells, 25 % of the area burned by 48.1 h, grown between 23 and 34 h in light wind. Even a perfect day-1 fit scores at most Jaccard 0.75 against the 48.1 h perimeter without it. | Driven by local circulations over the ridge (an afternoon sea breeze from the W-NW in the HRRR at +26 h, light and variable elsewhere): the same out-of-scope wind. Outside the 27.5 h window (D1); stated as a limitation. |
-| **Suppression** | Unknown: firing operations and lines from the first day (1,162 personnel by 8 July). Shows as simulated fire beyond held lines. | Phase 4 of the plan; the calibrated multiplier absorbs part of it. |
+| **Suppression** | Unknown: firing operations and lines from the first day (1,162 personnel by 8 July). Shows as simulated fire beyond held lines. | The model has no suppression; the calibrated multiplier absorbs part of it. |
 
 ### 5.2 Fire B (2020 Silverado Fire)
 
 | Deficit | Size | Why we cannot model it |
 | --- | --- | --- |
 | **Fire shape in the Santa Ana wind** | 4.7 times fire A's capped cell-hours: the fire is drawn rounder than its wind implies, so its flanks run too wide. | The lattice draws the fire ellipse within 10 % only up to a length-to-breadth ratio of 2.1 (`docs/lattice_study.md` section 7); fire B's winds of up to 20.3 m/s ask for more. Raising the cap was tested on fire A and did not help. A property of the cellular automaton. |
-| **Lobes beyond breaks** | The western and southern lobes behind a straight break edge. | Spotting (embers carried across the break) is not modelled (WP 6.1). S4 can only stand in for it in part. |
-| **Suppression in the target** | Fire B has no daily perimeters, so its only perimeter is the final, fought one; 34 % of its grid is urban (5.5 % inside the perimeter), with placeholder urban parameters. | Phase 4; and no earlier perimeters exist (NIFC's archive starts in 2022). |
+| **Lobes beyond breaks** | The western and southern lobes behind a straight break edge. | Spotting (embers carried across the break) is not modelled. S4 can only stand in for it in part. |
+| **Suppression in the target** | Fire B has no daily perimeters, so its only perimeter is the final, fought one; 34 % of its grid is urban (5.5 % inside the perimeter), with placeholder urban parameters. | The model has no suppression, and no earlier perimeters exist (NIFC's archive starts in 2022). |
 | **Terrain wind** | As fire A, through the Santa Ana Mountains' canyons. | Section 3. |
 | **Live fuel moisture** | The seasonal placeholder (60 % woody); the measured samples are in Santa Barbara County only. | Measured samples near fire B would be a data task, small, but not found so far. |
 

@@ -279,7 +279,7 @@ periods. Before calibration a probe with the placeholder 60 % live woody moistur
 0.30-0.35; the measured moisture explains part of the gap. The rest is not attributable to
 Rothermel's equations:
 
-- The Lake Fire was suppressed from the start, and the model has no suppression in Phase 3.
+- The Lake Fire was suppressed from the start, and the model has no suppression.
   Calibrating to perimeters of a suppressed fire folds the suppression into the factor
   (Stratton 2006 names "a fire with minimal suppression or knowledge of suppression tactics" as
   a criterion for a calibration fire; Carrasco et al. 2019 make the same point for adjustment
@@ -301,8 +301,8 @@ overlap by 42 % (Jaccard 0.42), and `lb_scale` 0.64 asks for a rounder fire than
 **Use.** Report fire B's validation (WP 3.3) with these values as a test of the whole model
 including this compensation, not of Rothermel alone. Cruz & Alexander (2013) found mean
 rate-of-spread errors of 20 to 310 % across 49 evaluation data sets, mostly under-predictions,
-so an over-prediction of this size is unusual and worth revisiting when suppression is modelled
-(Phase 4) or the wind is improved.
+so an over-prediction of this size is unusual. [scope_decision.md](scope_decision.md) section 2
+later traced it mainly to the wind input, not to suppression.
 
 ## Joint calibration of fires A and B (WP 3.5)
 

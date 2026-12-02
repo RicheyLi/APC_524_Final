@@ -11,10 +11,9 @@ import math
 import numpy as np
 import pytest
 
-from wildfire_sim.config import ScenarioConfig, load_costs
+from wildfire_sim.config import ScenarioConfig
 from wildfire_sim.grid import Grid
 from wildfire_sim.metrics import (
-    ResourceUse,
     area_ratio,
     arrival_interval_error,
     asset_loss,
@@ -26,7 +25,6 @@ from wildfire_sim.metrics import (
     jaccard,
     paired_difference_ci,
     sorensen,
-    suppression_cost,
 )
 from wildfire_sim.types import CellState
 
@@ -109,7 +107,7 @@ def test_footprint_at_the_grid_edge() -> None:
     assert math.isnan(footprint_arrival(np.full((5, 5), NAN), 2, 2, 1))
 
 
-# ----------------------------------------------------------------------------- losses and costs
+# ----------------------------------------------------------------------------- losses
 
 
 def test_asset_loss_counts_burning_and_burned_cells() -> None:
@@ -119,20 +117,6 @@ def test_asset_loss_counts_burning_and_burned_cells() -> None:
     grid.state[1, 1] = int(CellState.BURNED)
     grid.state[2, 2] = int(CellState.UNBURNABLE)
     assert asset_loss(grid) == 200.0
-
-
-def test_suppression_cost_by_hand() -> None:
-    costs = load_costs("configs/costs.yaml")
-    fleet = [
-        ResourceUse("crew", count=2, hours=10.0),  # 2 x 10 x 1500
-        ResourceUse("aircraft", count=1, hours=2.0, retardant_l=10_000.0),  # 2 x 8000 + 10000 x 0.8
-        ResourceUse("engine", count=1, hours=4.0, water_l=5000.0, hourly_cost_usd=100.0),  # own rate
-    ]
-    expected = 2 * 10 * 1500 + 2 * 8000 + 10_000 * 0.8 + 4 * 100 + 5000 * 0.001
-    assert suppression_cost(fleet, costs) == pytest.approx(expected)
-    assert suppression_cost([], costs) == 0.0
-    with pytest.raises(ValueError):
-        ResourceUse("crew", count=-1, hours=1.0)
 
 
 # ----------------------------------------------------------------------------- intervals

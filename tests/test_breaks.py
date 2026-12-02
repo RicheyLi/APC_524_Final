@@ -220,7 +220,7 @@ def test_hooks_do_not_change_the_draws() -> None:
     """Acceptance: two runs with one seed and different hooks see the same u_c."""
 
     def noisy(grid: Grid, t: float, dt: float, rng: np.random.Generator) -> bool:
-        rng.random(1000)  # consumes the suppression stream
+        rng.random(1000)  # consumes the hook stream
         return False
 
     quiet = _run(3.0, 5000.0, seed=9)

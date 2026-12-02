@@ -609,17 +609,6 @@ def scenario_data(draw: st.DrawFn) -> dict[str, Any]:
     dt = draw(_POS)
     duration = draw(st.floats(dt, 2e6))
     cells = draw(st.lists(st.tuples(st.integers(0, shape[0] - 1), st.integers(0, shape[1] - 1)), max_size=3))
-    resource = st.fixed_dictionaries(
-        {
-            "type": st.sampled_from(["crew", "dozer", "engine", "aircraft"]),
-            "count": st.integers(0, 100),
-            "dispatch_delay_s": _NONNEG,
-            "work_rate": _NONNEG,
-            "hourly_cost_usd": _NONNEG,
-            "max_flame_length_m": _NONNEG,
-            "source": _TEXT,
-        }
-    )
     return {
         "name": draw(st.text(st.characters(exclude_categories=("Cs",)), min_size=1, max_size=12)),
         "description": draw(_TEXT),
@@ -634,12 +623,6 @@ def scenario_data(draw: st.DrawFn) -> dict[str, Any]:
             "cells": [list(c) for c in cells],
             "center": draw(st.booleans()) or not cells,
             "time_s": draw(st.floats(0.0, duration)),
-        },
-        "suppression": {
-            "policy": draw(st.text(st.characters(categories=("L",)), min_size=1, max_size=12)),
-            "params": draw(st.dictionaries(_TEXT, _NONNEG, max_size=3)),
-            "resources": draw(st.lists(resource, max_size=2)),
-            "decision_interval_s": draw(_POS),
         },
         "dt_s": dt,
         "duration_s": duration,

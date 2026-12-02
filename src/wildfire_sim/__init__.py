@@ -1,4 +1,4 @@
-"""wildfire-sim: a cellular-automaton wildfire spread and suppression model.
+"""wildfire-sim: a cellular-automaton wildfire spread model, calibrated on two real fires.
 
 See ``docs/plan.md`` for the model design, the module map and the work packages.
 """

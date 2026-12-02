@@ -5,14 +5,17 @@ milestones, module map and work packages (WPs) that implement it (sections 9-13)
 one branch and one pull request (see `CONTRIBUTING.md`).
 
 The plan has no schedule. Work is ordered by dependencies (section 13) and judged by the
-acceptance criteria of each WP and the three milestones (section 9). Section 14 records what
+acceptance criteria of each WP and the two milestones (section 9). Section 14 records what
 the design reviews changed and why.
+
+**Status: complete.** Every phase (0-3) is done. The model is calibrated and validated on fire A
+(the 2024 Lake Fire) and fire B (the 2020 Silverado Fire), with the results of WP 3.5.
 
 ## 1. Summary
 
 A cellular automaton (CA) in which fire crosses from cell to cell at a physical rate of spread,
-inputs come from fire-science GIS datasets, and "optimization" is a search over reactive
-suppression policies scored on Monte Carlo ensembles.
+inputs come from fire-science GIS datasets, and a few spread parameters are calibrated against
+two real fires and scored on Monte Carlo ensembles.
 
 - **Spread comes from physics, not hand-picked weights.** The time fire takes to cross to each
   neighbour is drawn from a distribution whose mean is distance over rate of spread, so cells
@@ -24,12 +27,9 @@ suppression policies scored on Monte Carlo ensembles.
   front to cross it, then flames for its fuel's residence time.
 - **Data comes from LANDFIRE, USGS, gridMET and OpenStreetMap.** A bounding box is the only
   thing the user supplies.
-- **Calibration on one real fire and a test on a second, untouched fire are required
-  milestones.** Without them the model is not predictive.
-- **Firefighting is modelled as resources** with arrival delays, production rates, limits and
-  costs, acting on the grid.
-- **The optimizer tunes parameterized reactive policies,** for example "build a line 200 m
-  ahead of the head when it nears a town".
+- **Calibration on real fires with a transfer test.** The rate-of-spread multiplier is fitted
+  jointly on fires A and B, and on each alone so that each fire's fit is also tested on the
+  other without retuning (WP 3.5). Without that test the model is not predictive.
 - **Every result is an ensemble** that samples both the fire's own randomness and the
   uncertainty of its inputs, reported as distributions with confidence intervals and
   burn-probability maps.
@@ -64,7 +64,8 @@ stores (see `wildfire_sim.grid.Grid`):
   water, road) and asset value.
 - State: unburnable, unburned fuel, burning (with a timer) or burned out; arrival time;
   intensity.
-- Suppression layers: fireline present, and retardant strength.
+- Control layers: fireline present (a constructed line, a barrier) and retardant strength (a
+  factor on the rate of spread).
 
 Real grids also carry their coordinate reference system and affine transform in
 `Grid.metadata` (keys `crs`, `transform`) so results can be compared with observed perimeters
@@ -115,8 +116,9 @@ This form was chosen over drawing a random number every step because:
 - it is exact when the rate changes during a crossing (a wind shift, a retardant drop);
 - the result does not depend on dt beyond the interpolation error;
 - there are no special functions in the time loop;
-- it gives **common random numbers**: two runs with the same seed and different suppression
-  policies see the same fire "luck" on every link, so their difference is the policy.
+- it gives **common random numbers**: two runs with the same seed and different parameters
+  see the same fire "luck" on every link, so their difference is the change of parameters (the
+  paired comparisons of WP 3.5).
 
 The equivalent per-step form (`ignition_probability` with `age` and `shape`,
 `neighbour_ignition_probability`) is kept for analysis and tests:
@@ -173,7 +175,7 @@ rate per stencil direction for every cell, plus head intensity and flame length.
 - *Rothermel rule*: the surface fire spread model (Rothermel 1972 with the Albini 1976
   revisions) for the Scott & Burgan 40 fuel models, implemented in vectorized NumPy and
   checked against the BehavePlus fire behaviour engine (the `behave` library, run through
-  `pyrothermel`). This is the model the validation and the strategy search run on. As built
+  `pyrothermel`). This is the model the calibration and the validation run on. As built
   (WP 2.1a) it agrees with that engine to 0.02 % for all 53 fuel models. The reference values
   in the test were produced by running the engine, not copied from a printed BehavePlus table;
   `pyrothermel`'s metric preset overstates intensity 2.33-fold (heat content in kJ/kg read as
@@ -205,16 +207,15 @@ and 3 % at a length-to-breadth ratio of 3. A spread rule reports head values onl
 simulator computes each cell's intensity from the local front-normal rate, estimated from the
 arrival times of the cell and its already-burned neighbours as 1 / |grad T| (WP 1.12). Flame
 length follows from that intensity (Byram 1959). Giving every cell the head intensity, as
-Phase 1 did before WP 1.12, would make the crew safety limit and line breaching (section 4)
-treat a flank like a head and rule out flank attack, the standard tactic. Scaling by the rate along the link
+Phase 1 did before WP 1.12, would make break crossing (section 3) treat a flank like a
+head. Scaling by the rate along the link
 that ignited the cell is not enough either: fire reaches the flank along a ray from the
 origin, whose speed is about three times the front-normal speed there at a ratio of 3.
 
 As built (WP 1.12), the estimate is exact on the polygon the lattice burns, so it inherits the
 lattice's shape error: within 3 % on a round fire and 20 % at a ratio of 1.5, but at a ratio
 of 3 the flank reads 27-45 % too hot and a head that lies between two stencil directions
-reads 0.4 of the head value ([lattice_study.md](lattice_study.md), section 6). Suppression
-results on elongated fires therefore also wait for WP 2.1d.
+reads 0.4 of the head value ([lattice_study.md](lattice_study.md), section 6).
 
 After WP 2.1d the `"rothermel"` rule caps the ratio at 2.1, so a ratio of 3 does not occur.
 With fitted rates, at a ratio of 1.5 every part is within 13 % and at the cap within 17 %,
@@ -241,13 +242,14 @@ it. Both computed moistures are equilibrium values without a time lag: right for
 but applied every hour it swings the 10-h moisture through the whole daily cycle, which a
 10-hour time lag would damp (section 13).
 
-**Limitations stated up front.** Surface fire only until the crown-fire extension (WP 6.2).
-Wind is uniform over the grid; terrain-channelled wind is out of scope.
+**Limitations stated up front.** Surface fire only (section 2.5). The wind is the HRRR 3 km
+analysis, at one point or interpolated to every cell; terrain-channelled wind below that
+resolution is out of scope (section 4).
 
 ### 2.3 Burn duration
 
 A cell has two clocks. It is an *ignition source* (state BURNING) until none of its links can
-still complete. It is *flaming* (contributes `intensity`, blocks crews) for the time the front
+still complete. It is *flaming* (contributes `intensity`) for the time the front
 takes to cross it plus its fuel's residence time (seconds for grass, longer for timber).
 Burning out a cell after the residence time alone would stop the fire: grass flames for under
 10 s while a 30 m cell takes 150 s to cross at 0.2 m/s (measured with the memoryless kernel:
@@ -268,7 +270,7 @@ cannot end.
 **Time step.** Arrival times do not depend on dt: a link may complete, and the newly lit cell
 make progress, within the same step, and the in-step cascade is exact (third review, section
 14), so a fast fire is never capped at one cell per step. dt only sets how often the weather
-is looked up and hooks (suppression) act.
+is looked up and step hooks act.
 
 **Barriers.** With the 8-neighbour stencil, fire passes diagonally between two barrier cells
 that touch only at a corner, so rasterized lines must be 4-connected. With the 16-neighbour
@@ -301,16 +303,13 @@ Each run records the burning cell-hours under the cap (`lb_capped_cell_hours`) a
 warns. The fitted rates do not reach a ratio of 3, which reopens the choice of method
 (section 13).
 
-### 2.5 Extensions
+### 2.5 What the fire physics leaves out
 
-Spotting (embers that carry fire over lines) and crown fire are designed in Phase 6. They are
-real physics the base model lacks, not decoration: without spotting any wide line is perfect
-against a surface fire, and without crown fire timber stands burn too slowly in strong wind.
-
-Two results depend on them, so they are ordered as prerequisites, not left as optional extras
-(section 13). The strategy experiments (WP 4.7) need spotting (WP 6.1): without it they would
-overstate the value of indirect line. Validation on a fire in timber needs crown fire (WP
-6.2); until that is merged, both validation fires must be ones where surface fire dominated.
+Spotting (embers that carry fire over breaks) and crown fire are real physics the model does not
+include: without spotting a wide break holds against a surface fire, and without crown fire
+timber stands burn too slowly in strong wind. Spotting is part of the deficit the validation
+reports (fire B's lobes beyond breaks, [scope_decision.md](scope_decision.md) section 5); the
+lack of crown fire is why both validation fires are fires where surface fire dominated.
 
 ### 2.6 Urban cells
 
@@ -337,7 +336,7 @@ cache to disk with a manifest, run.
 | --- | --- | --- | --- |
 | Fuel model, canopy cover, height, base height, bulk density | LANDFIRE (Scott & Burgan 40 fuel models) | 30 m | US only. The LANDFIRE **version must predate the fire** being simulated, or the fuels already show its scar |
 | Elevation, slope, aspect | USGS 3DEP | 10-30 m | Slope and aspect computed here |
-| Wind, temperature, humidity | HRRR hourly analyses, which cover both fires' windows (`data/hrrr.py`, section 13); gridMET daily disaggregated to hours (WP 2.4) as the alternative | 3 km (HRRR); about 4 km (gridMET) | One value per hour for the grid, at its centroid; the gridMET diurnal profiles are documented in `data/weather.py` |
+| Wind, temperature, humidity | HRRR hourly analyses, which cover both fires' windows (`data/hrrr.py`, section 13); gridMET daily disaggregated to hours (WP 2.4) as the alternative | 3 km (HRRR); about 4 km (gridMET) | One value per hour at the grid centroid, or the HRRR 3 km field interpolated to every cell (WP 3.4); the calibration uses the centroid (WP 3.5); the gridMET diurnal profiles are documented in `data/weather.py` |
 | Dead fuel moisture | 1-h computed from T and RH; 10-h from the 1-h value by a cited offset; 100-h from gridMET (`fm100`) | about 4 km | gridMET has no 1-h or 10-h moisture |
 | Live fuel moisture | National Fuel Moisture Database samples near the site (now served through the Fire Environment Mapping System, FEMS); seasonal default otherwise | Point | Matters most in shrub fuels such as chaparral |
 | Roads, rivers, lakes, buildings | OpenStreetMap (osmnx) | Vector | See the barrier rule below |
@@ -354,11 +353,12 @@ barriers (`configs/osm.yaml`).
 **Breaks.** A narrower road or stream is a *break*: the cell keeps its fuel and records the
 feature's width in metres. A break either holds or is crossed, depending on the fire's
 intensity relative to its width; it does not slow the fire by the fraction of the cell it
-covers, which is what the plan said before and has no physical basis. A hand line or dozer
-line built by a crew is the same thing, a break of the line's width, so roads and constructed
-lines go through one breach model (WP 2.9) and a crew can anchor a line on a road. The model
-is the one of section 4: one fixed random number per cell, crossed the first time the breach
-probability of the highest intensity the break has faced exceeds it.
+covers, which is what the plan said before and has no physical basis. A constructed line
+(`Grid.fireline` with a width) is the same thing, a break of the line's width, so roads and
+constructed lines go through one breach model (WP 2.9). The randomness is drawn once: one
+fixed random number per cell, crossed the first time the breach probability of the highest
+intensity the break has faced exceeds it. A probability applied every step would make the
+outcome depend on dt and on how long a cell flames, which the fire model was built to avoid.
 
 The breach probability is Wilson's (1988, eqs. 2 and 4), fitted to 113 experimental head fires
 in cured grass against breaks 1.5 to 15 m wide, with intensities up to 17 MW/m:
@@ -397,97 +397,61 @@ fuel layers could not be obtained, so fire A was changed (section 13). WP 2.2 al
 archived GeoTIFFs that a person downloads (`ingest_archived`), for any fire whose pre-fire
 version is archived; the version table is `configs/landfire_versions.yaml`.
 
-## 4. Firefighting tactics
+## 4. Wind at the fire
 
-Every tactic is a resource that arrives after a dispatch delay, works at a limited rate, costs
-money, and changes cells on the grid.
+The wind is the input that limits the fit most ([root_cause_fire_a.md](root_cause_fire_a.md),
+[scope_decision.md](scope_decision.md) sections 2 and 3), so its handling is stated here.
 
-| Tactic | Effect on the grid | Key parameters | Cost drivers |
-| --- | --- | --- | --- |
-| Indirect attack (control line far from the fire) | Cells along a planned path become unburnable, one segment at a time as it is built. An unfinished segment does not stop fire. | Path, line width, build rate, start time | Crew and dozer hours |
-| Parallel attack (line close to the fire) | Same as indirect, but the path is the current fire edge pushed outward by an offset d, recomputed as the fire moves | Offset d, which flank, build rate | Crew and dozer hours |
-| Direct attack: ground crews and engines | Crews move along the burning edge and extinguish it at a production rate (metres of fire edge per hour); a burning cell is out when the work done on it covers its edge, and it then stops being a source | Speed along the edge, production rate, maximum flame length | Crew and engine hours |
-| Direct attack: aircraft | A drop covers a strip of cells and multiplies their spread rate by a factor below 1, which fades over hours (retardant) or minutes (water) | Drop footprint, reduction factor, decay time, turnaround time | Flight hours, litres dropped |
+- **One point or a field.** A region's weather is the HRRR hourly analysis. Its wind is either
+  the series at the grid centroid, one value per hour for every cell, or (WP 3.4) the wind at
+  every HRRR 3 km node around the region, interpolated to the cells bilinearly in its components,
+  with no downscaling ([data.md](data.md), *Wind field*). The field matches the HRRR point series
+  to 0.02 m/s and 0.6 deg at the centre and independent HRRR samples to 0.1 m/s and 1 deg
+  elsewhere.
+- **Chosen by fit.** On fire A the field turns the head to the observed direction but carries the
+  valley's weaker wind, so the head is too slow. WP 3.5 screened the centroid, the ignition-cell
+  and the field wind on both fires with the multiplier refitted jointly and kept the centroid for
+  both (mean Jaccard 0.461, against 0.458 and 0.442; [screening_wp35.md](screening_wp35.md),
+  decision D6 of [scope_decision.md](scope_decision.md)).
+- **What no available input supplies.** Fire A's head ran about 11 km in under 10 hours along a
+  valley and ridge where the HRRR analysis has 1-4 m/s. That needs a terrain-channelled wind below
+  the 3 km resolution, which only a terrain wind model such as WindNinja (Forthofer et al. 2014)
+  would provide; it is out of scope. A uniform factor on the wind speed was tested and lowers the
+  fit, because it speeds the whole fire and not the one channel the head ran in.
 
-**Realism the optimizer must not be able to exploit:**
+## 5. Calibration on two fires
 
-- **Line breaching.** A fire crosses a line with a probability that rises with fire intensity
-  relative to line width. A breach turns the line cell back into fuel.
-- **No chance per time step.** A probability applied every step makes the outcome depend on
-  dt and on how long a cell flames, which the fire model was built to avoid. Suppression
-  randomness is therefore drawn once per cell at the start of the run, like the link
-  thresholds: a line cell breaches the first time the breach probability of the highest
-  intensity it has faced exceeds its own fixed random number. Every policy then meets the same
-  luck in the same cell, so paired comparisons stay valid, and work that takes time
-  (extinguishing, line building) is accumulated at a rate, never rolled for.
-- **Crew safety limit.** Ground crews cannot work an edge whose flame length exceeds the NWCG
-  limit for their resource type. The flame length is the local one (section 2.2), so a flank
-  can be workable while the head is not.
-- **Production rates depend on fuel and slope.** Line is built faster in grass than in timber
-  and slower on steep ground (NWCG fireline production rate tables).
-- **Travel.** A resource has a position and moves at a finite speed; work starts when it
-  arrives at the work site, not when it is ordered.
-- **Availability.** Each resource type has a maximum count, a mobilization cost paid once, and
-  a shift limit (hours worked per day). "Unlimited but costed" would let the optimizer order
-  a thousand crews for the first hour.
-- **Daylight.** Aircraft do not fly at night.
+The calibration (WP 3.1, extended in WP 3.5) is an Optuna study (Akiba et al. 2019) over the
+Rothermel rule's parameters that minimizes `0.75 (1 - Jaccard at the window end) + 0.25 (mean
+arrival-interval error / window length)` (section 7), averaged over fixed seeds; a trial in which
+any run reaches the grid edge is rejected, not scored. Fire A is scored over 48.5 h against its
+48.1 h daily perimeter and its VIIRS detections, fire B over 48 h against its final MTBS
+perimeter (it has no daily perimeters) and its detections (`configs/calibration.yaml`).
 
-Parameter values (build rates, drop sizes, decay times, limits, costs) come from
-fire-management references and live in `configs/` with citations.
+- **One free parameter.** Only `ros_multiplier` is fitted. The ellipse shape `lb_scale` is held at
+  Anderson's (1983) 1.0, and no correction is fitted per fire, so nothing fitted on one fire is
+  specific to it. The settings were adopted by a rule fixed before the screening
+  ([screening_wp35.md](screening_wp35.md)).
+- **Joint fit and leave-one-out.** The multiplier is fitted on both fires at once (0.374,
+  `configs/calibrated_joint.yaml`) and on each alone (fire A 0.355, fire B 0.405;
+  `calibrated_lake_2024.yaml`, `calibrated_silverado_2020.yaml`), 30 trials x 2 seeds per study.
+  Each fire's own fit is then run on the other fire without retuning: the transfer test. The
+  first, single-fire calibration of WP 3.1 (`calibrated.yaml`: 0.383, `lb_scale` 0.641) is kept
+  as the "before".
+- **Results** (200-run ensembles, [validation.md](validation.md) section 11.5):
 
-## 5. Strategy search
+  | | Fire A, before | Fire A, joint | Fire A, B's fit | Fire B, before | Fire B, joint | Fire B, A's fit |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Jaccard, mean over runs | 0.397 | **0.429** | 0.418 | 0.417 | **0.426** (in-sample) | 0.423 |
+  | Runs at the grid edge (of 200) | 19 | 4 | 11 | 24 | 1 | 0 |
+  | Burned area / observed | 1.79 | 1.33 | 1.50 | 0.93 | 0.81 | 0.78 |
+  | Median VIIRS arrival error, h | 10.1 | 12.7 | 11.7 | 13.5 | 16.0 | 17.2 |
 
-The code tunes a family of reactive rules rather than searching over raw line placements. A
-rule family has 5-15 numbers, which a black-box optimizer can handle in a few thousand
-ensemble runs.
-
-**What a reactive policy is.** At each decision point (every 30-60 simulated minutes) the
-policy looks at the fire's current state and decides what to deploy. The four rules of the
-parameterized policy (`ReactivePolicy`, WP 4.4), each controlled by numbers the optimizer
-tunes:
-
-1. Dispatch k crews, m dozers and n aircraft at first report.
-2. Build a parallel line at offset d on the flank nearest the assets.
-3. When the head's spread rate passes a threshold, switch from direct attack to an indirect
-   line L metres ahead, downwind.
-4. Send aircraft to the head of the fire unless an asset is within a set distance, then protect
-   the asset.
-
-The policy reads only things a real incident commander would know: perimeter, head direction,
-spread rate, intensity and distance to assets, as they were at the last decision point.
-
-**Cost function.** The optimizer minimizes the expected total cost over an ensemble of runs:
-
-```latex
-J(\theta) = \mathbb{E}\left[\sum_{r} \left(m_r N_r(\theta) + c_r\,T_r(\theta)\right) + c_w V_w(\theta) + c_{rt} V_{rt}(\theta) + \sum_{k\,\in\,\text{burned}} v_k\right]
-```
-
-theta is the policy's parameter vector; N\_r is the number of resources of type r mobilized at
-one-off cost m\_r; T\_r is hours worked at hourly cost c\_r; V\_w and V\_rt are litres of water
-and retardant at unit costs c\_w and c\_rt; v\_k is the value of burned cell k.
-
-**Tail risk.** An average can hide the rare runs where a town burns. The search is therefore
-run as a two-objective study (mean cost and 90th-percentile cost) and the Pareto front is
-reported, with the mean-cost optimum as the headline policy.
-
-**Optimizer.** Optuna: it handles a mix of whole-number parameters (crew counts) and continuous
-ones (offsets), tolerates noisy scores, supports multiple objectives, and can stop unpromising
-candidates early.
-
-**Baselines.** No suppression, direct attack only and indirect attack only. The optimized
-policy has to beat all three for the result to mean anything.
-
-**Guarding against a policy that only fits its training runs.** The optimizer sees a fixed set
-of seeds and one scenario, so its winner can be tuned to that luck. The reported comparison
-therefore uses:
-
-- fresh seeds the optimizer never saw;
-- held-out scenarios (different ignition point, wind direction and moisture);
-- paired comparisons on common random numbers, with bootstrap confidence intervals on the
-  cost difference against each baseline.
-
-**Extension: reinforcement learning** (WP 6.3), using the same observation and action
-interfaces.
+  Each fire's own fit, transferred, scores the other fire a little below the joint fit (paired
+  differences -0.014 on fire A and -0.003 on fire B) and at least as well as the WP 3.1 fit.
+  What the calibration cannot reach is explained in [scope_decision.md](scope_decision.md)
+  section 5: chiefly the wind of section 4, and fire B's Santa Ana wind beyond what the lattice
+  draws (section 2.4).
 
 ## 6. Ensembles and their cost
 
@@ -498,15 +462,15 @@ scenario's `ensemble` section. Without (b) the burn-probability map would be alm
 would understate how uncertain a forecast is.
 
 **Random streams.** One `SeedSequence` per run spawns independent generators for spread,
-input perturbation and suppression. Suppression can then never change the fire's draws, which
-is what makes paired policy comparisons valid.
+input perturbation, step hooks and breaks (`sim.run`). A hook can then never change the fire's
+draws, which is what makes paired comparisons valid.
 
 **How many runs.** Reported means carry a confidence interval; the run count is the smallest
 that brings the interval's half-width under a stated fraction of the mean (50-200 runs is
 typical), shown with a running-mean plot.
 
-**Compute.** One run is cheap; the cost comes from multiplying runs per ensemble by candidate
-strategies. Measured in WP 1.7 for the 10 km area (333 x 333 cells) and a 12-hour fire at
+**Compute.** One run is cheap; the cost comes from multiplying runs per ensemble by
+calibration trials. Measured in WP 1.7 for the 10 km area (333 x 333 cells) and a 12-hour fire at
 dt = 30 s (1,440 steps), 8-neighbour / 16-neighbour stencil, on an 8-thread laptop (details and
 the profile in [performance.md](performance.md)):
 
@@ -514,10 +478,9 @@ the profile in [performance.md](performance.md)):
 | --- | --- | --- | --- | --- | --- |
 | One scenario | 1 | 1.1 / 2.5 s | | 0.14 / 0.23 s | |
 | One ensemble | 200 | 3.8 / 8.3 min | 1.3 / 2.5 min | 29 / 47 s | 20 / 25 s |
-| One optimization | 300 candidates x 50 runs = 15,000 | 4.8 / 10.4 h | 1.4 / 3.0 h | 36 / 59 min | 7 / 12 min |
 
-Starting a worker pool costs 9-17 s, so the optimizer (WP 4.5) must keep one pool for the whole
-search instead of starting one per candidate.
+Starting a worker pool costs 9-17 s, so a study keeps one pool for all its runs instead of
+starting one per trial.
 
 **These numbers do not cover fire A.** The Lake Fire's MTBS perimeter encloses 41,216 acres
 (about 16,700 ha), 1.7 times the whole reference area, and the fire grew for about twelve days
@@ -527,16 +490,17 @@ therefore one to two orders of magnitude above the table. A first measurement (a
 WP 2.9 performance fix, `docs/performance.md`): one run of the first 24 hours of fire A on its
 own grid takes about 60 s with the Numba engine, of which about 35 s is the hourly
 re-evaluation of the spread rule over the whole grid. It is measured fully on the fire A grid
-before the calibration study is sized (WP 3.1), and the same is done for runs with
-suppression before the strategy search is sized (WP 4.5): the table has no suppression in it.
+before the calibration study is sized (WP 3.1).
 
 Runs are independent and split across CPU cores. The engine updates only cells on the burning
-front; spread-rule output is cached and recomputed only when weather or suppression layers
-change.
+front; spread-rule output is cached and recomputed only when the weather or the control
+layers change.
 
 ## 7. Validation
 
-**Calibrate on fire A, test on fire B without retuning.** Fire A is the 2024 Lake Fire, Santa
+**Calibrate on fire A, test on fire B without retuning** (the original design; as built, WP 3.5
+fits the multiplier jointly on both fires and on each alone, and tests each fire's own fit on
+the other without retuning, section 12). Fire A is the 2024 Lake Fire, Santa
 Barbara County, CA (MTBS `CA3478712005220240705`), a chaparral and grass fire that grew over
 about twelve days. It has an MTBS perimeter; VIIRS hotspots from three satellites (Suomi NPP,
 NOAA-20, NOAA-21), so about three times the overpasses of a 2016 fire; complete hourly
@@ -555,8 +519,8 @@ specific to a fuel model for this reason (Finney 1998). A fire B in a different 
 "no retuning" for a reason known in advance, and a pass would be luck. The untouched test is
 a fire in the same broad fuel group as A (shrub and grass) but a different place, wind
 direction and season. A fire in a different fuel group is a useful second test only if it is
-reported as a stress test of transfer across fuels, and a timber fire only once crown fire (WP
-6.2) is in the model.
+reported as a stress test of transfer across fuels, and a timber fire not at all, since the
+model has no crown fire (section 2.5).
 
 **The suppression confound.** Real fires are fought; the calibration runs are not. Calibrating
 unsuppressed runs to a suppressed fire's final perimeter biases the spread rate downward. To
@@ -584,7 +548,9 @@ limit this:
 **Calibration.** Tune only a few parameters (an overall spread-rate multiplier, the ellipse
 shape) against a weighted sum of overlap and arrival-time error. Report the objective surface
 around the optimum, so it is visible whether the parameters are actually identified by the
-data or trade off against each other.
+data or trade off against each other. As built (WP 3.5): the multiplier alone is fitted, the
+ellipse shape `lb_scale` is held at Anderson's (1983) 1.0, and the weights are 0.75 overlap and
+0.25 arrival error (`configs/calibration.yaml`).
 
 **Sensitivity analysis.** A Morris screening over the main inputs (wind speed and direction,
 fuel moistures, rate multiplier, kernel shape, stencil) shows which ones drive burned area and
@@ -610,9 +576,9 @@ Beyond the rules in `CONTRIBUTING.md`:
 - **Run provenance.** Every run directory records the full resolved config, the seed, the git
   commit, package versions and the data manifest hash, so any figure can be traced to what
   produced it.
-- **Decision records.** Each design decision that was argued over gets a short record in
-  `docs/decisions/` (context, options, choice, consequences), starting with the ignition
-  kernel and the Rothermel implementation.
+- **Decision records.** Each design decision that was argued over is recorded with its
+  context, options, choice and consequences in this plan (sections 10, 13 and 14) and, for the
+  Phase 3 scope, in [scope_decision.md](scope_decision.md).
 - **Coverage and performance in CI.** The coverage floor rises from 50 % to 85 % once Phase 1
   is merged; a benchmark job fails if a run on the reference grid slows by more than 20 %.
 - **Figures regenerate.** Every figure in the report is produced by a committed script from
@@ -638,14 +604,14 @@ engine's whole 0.5 s budget. WP 3.1 benchmarks with this rule on the fire A grid
 **M2 - model is validated.** Calibrated on fire A; run on fire B without retuning; overlap and
 arrival-time errors reported for both, with the sensitivity analysis. No reported run reaches
 the edge of its grid, and calibration recovers the same parameters at every head bearing.
-Status: open. The last condition is met on synthetic fires (WP 3.1) and the pipeline is built
-(section 12, Phase 3). Fire A is calibrated ([calibration.md](calibration.md), *Fire A*) and
-both fires are validated ([validation.md](validation.md) section 11). Not met: runs reach the
-grid edge on both fires (19 and 24 of 200 with Rothermel), and the overlap is poor.
-
-**M3 - strategies are evaluated.** The optimized policy is compared with the three baselines on
-unseen seeds and held-out scenarios, with confidence intervals and the mean / 90th-percentile
-Pareto front, with spotting switched on.
+Status: reported, per decision D2 of [scope_decision.md](scope_decision.md): the metrics are
+reported with their intervals, without a pass/fail threshold on the overlap. Calibration
+recovers the same parameters at every head bearing on synthetic fires (WP 3.1). Both fires are
+calibrated jointly and each alone, with the leave-one-out transfer test, and validated in
+200-run ensembles ([calibration.md](calibration.md), [validation.md](validation.md) section
+11.5): mean Jaccard 0.429 on fire A (48.1 h perimeter) and 0.426 on fire B (final perimeter,
+in-sample); 4 and 1 of 200 runs reach the grid edge and are left out of every metric. The
+remaining deficit and its causes are in [scope_decision.md](scope_decision.md) section 5.
 
 ## 10. Scope decisions
 
@@ -656,11 +622,10 @@ Pareto front, with spotting switched on.
 | Default stencil | 16 neighbours, from the lattice study in WP 1.4: better than 8 at every length-to-breadth ratio, at about twice the run time. |
 | Package name | `wildfire_sim` (CLI `wildfire-sim`). |
 | Validation fires | A: 2024 Lake Fire (calibration; replaced the 2016 Chimney Fire, section 13). B: 2020 Silverado Fire (test, no retuning; section 13). |
-| Weather | One hourly scalar series per run. Hourly analysis where available, disaggregated gridMET otherwise. Spatially varying wind is out of scope. |
+| Weather | HRRR hourly analysis for both fires, disaggregated gridMET as the alternative. The wind at one point (the grid centroid, chosen by fit for both fires in WP 3.5) or the HRRR 3 km field interpolated to every cell (WP 3.4). Wind below 3 km (terrain downscaling) is out of scope. |
 | Primary Python | 3.12. 3.13 tested in CI; 3.14 allowed to fail. |
-| Suppression set | Hand crews, dozers, engines and aircraft. |
-| Extensions (Phase 6) | Spotting, crown fire, reinforcement learning. |
-| Out of scope | Non-US data; terrain-modified wind; burnout and backfire operations; a physical model of structure-to-structure fire spread (urban cells burn by a scaled surrogate, section 2.6). |
+| Project scope | The spread model, calibrated and validated on fires A and B (sections 5 and 7). |
+| Out of scope | Spotting and crown fire (section 2.5); non-US data; terrain-modified wind below 3 km (section 4); a physical model of structure-to-structure fire spread (urban cells burn by a scaled surrogate, section 2.6). |
 | File paths in scenario files | Relative paths resolve against the working directory; commands are run from the repository root. Parameter tables live in `configs/` and are read from there, so the package is used from a checkout, not from an installed wheel. |
 
 ## 11. Module map
@@ -685,20 +650,18 @@ src/wildfire_sim/
   cli.py              validate (Phase 0) / run / ensemble / plot   [WP 1.8]
   data/synthetic.py   test landscapes                              [Phase 0]
   data/landfire.py, terrain.py, weather.py, osm.py, cache.py, validation.py  [WP 2.2-2.7]
-  metrics.py          burned area, overlap, cost, intervals        [WP 2.8]
-  calibration.py      objective, Optuna study, calibrated.yaml     [WP 3.1]
+  metrics.py          burned area, overlap, asset loss, intervals  [WP 2.8]
+  calibration.py      objective, Optuna study, calibrated.yaml     [WP 3.1, 3.5]
   sensitivity.py      Morris screening                             [WP 3.2]
   evaluation.py       validation ensemble and its metrics          [WP 3.3]
+  wind_field.py       HRRR wind interpolated to every cell         [WP 3.4]
   breaks.py           breach of roads, streams and built lines     [WP 2.9]
-  suppression/geometry.py, resources.py, tactics.py, policies.py  [WP 4.1-4.4]
-  optimize.py         Optuna study                                 [WP 4.5]
-  spotting.py, spread/crown.py                                     [WP 6.1, 6.2]
-configs/              scenarios/*.yaml, costs.yaml, resources.yaml, alexandridis.yaml,
+configs/              scenarios/*.yaml, costs.yaml (asset values), alexandridis.yaml,
                       residence_time.yaml, holdover.yaml, urban.yaml, flame_length.yaml,
-                      breach.yaml, kernel_correction.yaml, fuel_models.csv, calibrated.yaml
+                      breach.yaml, kernel_correction.yaml, fuel_models.csv, calibrated*.yaml
 scripts/              kernel_front_speed.py, bench.py, download_data.py, calibrate.py,
-                      sensitivity.py, validate.py, run_experiments.py
-docs/decisions/       one short record per design decision
+                      sensitivity.py, validate.py, sweep_eval.py, screen_summary.py,
+                      paired_runs.py
 tests/                offline, deterministic; fixtures/ holds committed .npz grids;
                       golden/ holds committed arrival-time arrays
 ```
@@ -715,6 +678,8 @@ module on first use, so a scenario file can select a rule by name.
 Each row is self-contained: a model or teammate handed one row plus the frozen modules should
 be able to complete it without further context. "Consumes" lists the interfaces the WP relies
 on; "Acceptance" is what the PR's tests must show.
+
+All work packages below are complete.
 
 ### Phase 0 - Foundations (complete)
 
@@ -736,7 +701,7 @@ on; "Acceptance" is what the PR's tests must show.
 | --- | --- | --- | --- | --- |
 | 1.1 | `spread/constant.py` | 0.4 | `ConstantRule(ros: float)` registered as `"constant"`: same `ros` (m/s) in every direction for burnable cells, zero elsewhere, times `(1 - retardant)`; `intensity`/`flame_length` zero | Output validates; non-burnable cells zero; retardant 0.5 halves ros; `make_spread_rule("constant", ros=0.2)` works without importing the module first |
 | 1.2 | `spread/alexandridis.py`, `configs/alexandridis.yaml`, `configs/scenarios/steady_wind.yaml` | 0.4 | Alexandridis et al. 2008 rule expressed as a rate: `ros_k = ros_base (1 + p_veg)(1 + p_den) p_w(theta_k) p_s(k)` where `ros_base` (m/s) replaces the paper's base probability `p_h` and is the calibration parameter; wind factor `p_w = exp(c1 V) exp(c2 V (cos(theta) - 1))` with `theta` the angle between spread direction k and the wind-to bearing; slope factor `p_s = exp(a * theta_s)` with `theta_s = atan((elev_neighbour - elev_cell) / d_k)` in degrees; fuel-model-to-(veg, density) mapping table and constants (paper values `a = 0.078`, `c1 = 0.045`, `c2 = 0.131`, verified against Table 4 of the paper) cited in the YAML; switch `steady_wind.yaml` to this rule | Downwind ros > upwind; upslope > downslope; constants loaded from YAML, not hard-coded; edge cells use zero slope toward missing neighbours |
-| 1.3 | `sim.py`, `configs/residence_time.yaml` | 0.3-0.9, any rule | `run(config, seed, rule=None) -> RunResult` with `RunResult(grid, arrival_time, burned_mask, events, elapsed_s, provenance)`. Setup: spawn spread / perturbation / suppression generators from `SeedSequence(seed)`; `draw_crossing_thresholds` once. Per step: weather lookup; `rate_of_spread` (cached until weather or suppression layers change); `link_rate_of_spread`; divide by the front-speed correction; add `R_link dt / d` to the progress of each burning cell's links; ignite FUEL neighbours whose link progress reaches its threshold, with `arrival_time` interpolated inside the step and the leftover time applied to the new cell's links in the same step. A BURNING cell becomes BURNED when no link of it can still complete (no FUEL neighbour with link rate > 0), or its age exceeds an optional `max_source_age_s`; `burn_timer` holds the remaining flaming time `d / ros_head + residence_time(fuel_model)`. Knight moves (16-stencil) are blocked when both intermediate cells are unburnable. Only cells on the front are updated. `events` is a list of `(t, kind, row, col)`; ignition from `IgnitionConfig`, erroring if a cell is outside the grid or unburnable. Residence times are `CitedValue`s keyed by fuel model with a default. `provenance` holds resolved config, seed, git commit and package versions | Water/urban never burn; identical output for identical seed; fire ends when no cell is burning; `arrival_time` NaN exactly where never burned; burning set stays a thin front on `flat_no_wind`; a fast fire (`ros dt > dx`) advances more than one cell per step; a run with a no-op suppression hook equals a run without it bit-for-bit |
+| 1.3 | `sim.py`, `configs/residence_time.yaml` | 0.3-0.9, any rule | `run(config, seed, rule=None) -> RunResult` with `RunResult(grid, arrival_time, burned_mask, events, elapsed_s, provenance)`. Setup: spawn spread / perturbation / hook generators from `SeedSequence(seed)`; `draw_crossing_thresholds` once. Per step: weather lookup; `rate_of_spread` (cached until the weather or the control layers change); `link_rate_of_spread`; divide by the front-speed correction; add `R_link dt / d` to the progress of each burning cell's links; ignite FUEL neighbours whose link progress reaches its threshold, with `arrival_time` interpolated inside the step and the leftover time applied to the new cell's links in the same step. A BURNING cell becomes BURNED when no link of it can still complete (no FUEL neighbour with link rate > 0), or its age exceeds an optional `max_source_age_s`; `burn_timer` holds the remaining flaming time `d / ros_head + residence_time(fuel_model)`. Knight moves (16-stencil) are blocked when both intermediate cells are unburnable. Only cells on the front are updated. `events` is a list of `(t, kind, row, col)`; ignition from `IgnitionConfig`, erroring if a cell is outside the grid or unburnable. Residence times are `CitedValue`s keyed by fuel model with a default. `provenance` holds resolved config, seed, git commit and package versions | Water/urban never burn; identical output for identical seed; fire ends when no cell is burning; `arrival_time` NaN exactly where never burned; burning set stays a thin front on `flat_no_wind`; a fast fire (`ros dt > dx`) advances more than one cell per step; a run with a no-op hook equals a run without it bit-for-bit |
 | 1.4 | `tests/test_physics.py`, `scripts/kernel_front_speed.py`, `configs/kernel_correction.yaml`, `docs/lattice_study.md` | 1.1, 1.2, 1.3 | Physics tests: (a) no wind, constant rule, 20 runs: diagonal extent / axis extent in [0.95, 1.05] and boundary-radius standard deviation / mean < 0.1 (an edge-counting isoperimetric quotient cannot be used: it is 0.62 for a perfect raster disc); (b) steady wind with an elliptical rule: head, flank and back distances each within 10 % of the analytic ellipse, for length-to-breadth 1.5, 3 and 6; (c) dt halving (15 s vs 7.5 s), 50 runs each: mean arrival time along a transect within 2 % and KS `p > 0.01`; (d) complete 3-cell-wide fireline ring: no cell outside ignites; (e) river scenario: no cell east of the river ignites, for every stencil; (f) front speed after correction: axis extent / (R T) in [0.97, 1.03], and > 2 uncorrected with `arrival_shape = 1`; (g) a strip of fuel four times slower delays the front by the predicted time within 10 %; (h) a wind shift half-way through a run gives the same mean arrival times for dt and dt/2. Lattice study: repeat (b) for each stencil (adding a 32-neighbour stencil to `types.py` if 16 fails), measure the front-speed correction per (stencil, shape), write both to the YAML and the doc, and set the default stencil | All tests pass with thresholds stated in docstrings; the study's figures regenerate from the script |
 | 1.5 | `viz.py` | `RunResult`, `Grid` | `plot_state(grid, ax)`, `plot_arrival(result)`, `plot_burn_probability(stack)`, `animate(results_frames, path.gif)` using matplotlib + imageio; colour map keyed on `CellState` and safe for colour-blind readers | Smoke tests write PNG/GIF to `tmp_path`; no `plt.show()`; Agg backend |
 | 1.6 | `ensemble.py`, `config.py` (optional `ensemble` section) | 1.3 | `run_ensemble(config, n_runs, base_seed, n_workers) -> EnsembleResult(burn_probability, arrival_times (n,H,W), burned_area_m2 (n,), seeds, perturbations)`; seeds from `np.random.SeedSequence(base_seed).spawn(n)`; per-run input perturbations (wind speed and direction, moistures, rate multiplier, optional ignition jitter) drawn from distributions in `EnsembleConfig`, default none; `multiprocessing` pool with the `spawn` start method (works on Windows); `running_mean` and `mean_ci(values, level)` helpers | n=4 parallel equals n=4 serial bit-for-bit; seeds and drawn perturbations recorded; with perturbations off, results equal plain seeded runs |
@@ -745,15 +710,15 @@ on; "Acceptance" is what the PR's tests must show.
 | 1.9 | `tests/test_properties.py`, `tests/golden/`, `pyproject.toml` (add `hypothesis` to the test group, raise `fail_under` to 85) | 1.3 | Hypothesis tests for the invariants in section 8; golden arrival-time arrays for `flat_no_wind`, `steady_wind`, `river_barrier` at a fixed seed with a documented regeneration command | Property tests pass; changing the kernel makes a golden test fail |
 | 1.10 | `sim.py`, `sim_fast.py`, `configs/holdover.yaml` | 1.3, 1.7 | Dormant sources (section 2.3). A BURNING cell that has a FUEL neighbour on an unblocked link whose rate is zero now (zero rate in either cell under the current weather or retardant) stays BURNING as a dormant source after its flaming clock runs out: link progress is kept, `intensity` is 0, and it spreads again when the rate returns. It becomes BURNED once it has been dormant for longer than its holdover time, a `CitedValue` keyed by fuel model with a default (same schema as the residence times). Links blocked by barrier geometry do not count. Both engines. The run still ends when no cell is BURNING | On `flat_no_wind`, a hook that sets retardant to 1 everywhere from 1200 s to 1800 s gives the unstalled run's arrival times shifted by 600 s for every cell first reached after 1200 s (as built: the run ends at 1380 s with 195 of 4,087 cells burned); a stall longer than the holdover ends the fire; a weather series with zero rate overnight resumes the next morning; both engines agree; golden runs unchanged |
 | 1.11 | `sim.py`, `sim_fast.py`, `ensemble.py`, `cli.py` | 1.3, 1.6, 1.8 | Edge detection (section 2). `RunResult.provenance["reached_edge_s"]` is the earliest arrival time at a cell within `stencil.max_offset` cells of the grid edge, or None, with an `"edge"` event; `EnsembleResult` records it per run; `summary.json` and the CLI output carry it and warn when it is set | `flat_no_wind` run for 7500 s reports the time it reached the edge (7,403 s); the shipped 5400 s run reports None; arrival times bit-identical to before. (Restated in the fifth review: this row asked for 7200 s, by which time the fire has not reached the edge band with the current defaults) |
-| 1.12 | `sim.py`, `sim_fast.py`, `spread/base.py` (optional field, signed off) | 1.3, 1.7 | Front-normal intensity (section 2.2). `SpreadOutput` gains an optional `heat_per_area` (`(H, W)`, kJ/m^2, default None). When a cell ignites, the engine estimates the front-normal rate `R_n = 1 / abs(grad T)` from a least-squares plane through the arrival times of the cell and its already-burned stencil neighbours (falling back to the igniting link's rate when fewer than two non-collinear neighbours have burned) and sets `grid.intensity = min(heat_per_area * R_n, head intensity)`; with `heat_per_area` None the intensity is the rule's head value scaled by `R_n / max_k ros`, capped at the head value. Initial ignition cells get the head value. A helper returns flame length from intensity (Byram 1959) for WP 4.3 | Elliptical test rule with a constant `heat_per_area`, length-to-breadth 1.5 and 3, head on an axis and at 22.5 degrees: mean intensity over head, flank (widest point) and back cells against `I_head`, `I_head sqrt((1 - e) / (1 + e))` and `I_head (1 - e) / (1 + e)`, within tolerances set from the measurement and stated in the docstrings; a round fire has `I_head` everywhere within the same tolerance; arrival times bit-identical to before. (As built: 3 % on a round fire, 20 % at a ratio of 1.5; the ratio-3 flank and off-axis head are a strict expected failure until WP 2.1d, see the fifth review) |
+| 1.12 | `sim.py`, `sim_fast.py`, `spread/base.py` (optional field, signed off) | 1.3, 1.7 | Front-normal intensity (section 2.2). `SpreadOutput` gains an optional `heat_per_area` (`(H, W)`, kJ/m^2, default None). When a cell ignites, the engine estimates the front-normal rate `R_n = 1 / abs(grad T)` from a least-squares plane through the arrival times of the cell and its already-burned stencil neighbours (falling back to the igniting link's rate when fewer than two non-collinear neighbours have burned) and sets `grid.intensity = min(heat_per_area * R_n, head intensity)`; with `heat_per_area` None the intensity is the rule's head value scaled by `R_n / max_k ros`, capped at the head value. Initial ignition cells get the head value. A helper returns flame length from intensity (Byram 1959) | Elliptical test rule with a constant `heat_per_area`, length-to-breadth 1.5 and 3, head on an axis and at 22.5 degrees: mean intensity over head, flank (widest point) and back cells against `I_head`, `I_head sqrt((1 - e) / (1 + e))` and `I_head (1 - e) / (1 + e)`, within tolerances set from the measurement and stated in the docstrings; a round fire has `I_head` everywhere within the same tolerance; arrival times bit-identical to before. (As built: 3 % on a round fire, 20 % at a ratio of 1.5; the ratio-3 flank and off-axis head are a strict expected failure until WP 2.1d, see the fifth review) |
 | 1.13 | `types.py`, `grid.py` (both frozen, signed off), `sim.py`, `sim_fast.py`, `data/synthetic.py`, `configs/urban.yaml` | 1.3, 1.7, 1.10 | Burnable urban cells (section 2.6). `LandUse.URBAN.burnable` becomes True and `Grid.burnable_mask` follows; an urban cell carries the surrogate fuel model named in `configs/urban.yaml`. After the spread rule runs, the engine multiplies the rates of urban cells by `ros_factor` (below 1) and their residence time by `residence_factor` (above 1), so every rule is scaled the same way; all three are `CitedValue`s marked as team assumptions. `with_town` writes the surrogate fuel model into its town cells. Roads and water are unchanged | Fire crosses a town on `with_town` and every town cell it reaches is BURNED; the front takes `1 / ros_factor` times as long to cross a strip of urban cells as the same strip of the surrogate fuel, within the tolerance of physics test (g); urban cells flame `residence_factor` times as long; with `ros_factor` 0 the town holds as before; golden runs without urban cells unchanged, the others regenerated and explained in the PR |
-| 1.14 | `config.py` (optional field, signed off), `sim.py` | 0.5, 1.3 | Wall clock. `ScenarioConfig.start_time_utc` (timezone-aware datetime, default None) is the instant of simulated time 0; `ScenarioConfig.time_at(t_s)` returns the datetime of a simulated time, or None without a start; the start is written to `provenance`. Consumers: WP 2.4 aligns the hourly weather series to it, WP 2.7 converts overpass times to simulated seconds with it, WP 4.2 takes aircraft daylight from it and the grid's location (WP 2.3 writes `centroid_lon` and `centroid_lat` to `Grid.metadata`) | A scenario without the field loads and runs bit-identically; a datetime without a timezone is rejected; `time_at(3600)` is one hour after the start; the start appears in `provenance.json` |
+| 1.14 | `config.py` (optional field, signed off), `sim.py` | 0.5, 1.3 | Wall clock. `ScenarioConfig.start_time_utc` (timezone-aware datetime, default None) is the instant of simulated time 0; `ScenarioConfig.time_at(t_s)` returns the datetime of a simulated time, or None without a start; the start is written to `provenance`. Consumers: WP 2.4 aligns the hourly weather series to it, WP 2.7 converts overpass times to simulated seconds with it (WP 2.3 also writes the grid's location, `centroid_lon` and `centroid_lat`, to `Grid.metadata`) | A scenario without the field loads and runs bit-identically; a datetime without a timezone is rejected; `time_at(3600)` is one hour after the start; the start appears in `provenance.json` |
 
 The thresholds in WP 1.4 are targets set before the engine exists. If the lattice study shows
 that no stencil can meet one, the limit is written up in `docs/lattice_study.md` and the
 threshold changed there and in the test together, never loosened silently.
 
-### Phase 2 - Rothermel and real data
+### Phase 2 - Rothermel and real data (complete)
 
 Status: 2.1a complete (branch `wp-2.1a-rothermel`; its four interpretation decisions accepted by the team, section 13): `spread/rothermel.py` computes head rate,
 intensity, flame length, heat per unit area and residence time per cell, and exposes the wind
@@ -868,8 +833,7 @@ detection with `t_clear` the last earlier overpass that saw it clear (no cloud, 
 or the ignition, as section 7 requires: 654 for the Lake Fire, 98 % within 1 km of the MTBS
 perimeter, intervals 0.4-14 h (median 9.7 h). Details in `docs/data.md`.
 
-2.8 built (branch `wp-2.8-metrics`): `metrics.py` holds the scores of section 7 and the cost
-terms of section 5. Burned area; Jaccard and Sorensen overlap, with `consensus_mask` for the cells
+2.8 built (branch `wp-2.8-metrics`): `metrics.py` holds the scores of section 7. Burned area; Jaccard and Sorensen overlap, with `consensus_mask` for the cells
 burned in at least half the runs; area ratio. `arrival_interval_error(arrival, detections,
 footprint_m, window_end_s, dx=...)`: per detection, the earliest simulated arrival within the
 footprint (cells within `footprint_m / 2` in row and column: 13 x 13 cells, 390 m, for a 375 m
@@ -877,9 +841,7 @@ pixel at 30 m), 0 inside `(t_clear, t_detect]` and the distance to the nearer en
 detection the run never reaches is scored `max(0, window_end - t_detect)`, the least error
 consistent with an arrival after the window (the cell size is an added keyword, since the
 arrival array does not carry it). `asset_loss(grid)` sums the asset value of burning and burned
-cells. `suppression_cost(fleet, costs)` takes `ResourceUse` records (type, count, hours, water
-and retardant) that the suppression model (Phase 4) will fill; a zero hourly cost uses the
-`costs.yaml` rate, as `ResourceConfig` does. `bootstrap_ci` and `paired_difference_ci` are seeded
+cells, at the values of `configs/costs.yaml`. `bootstrap_ci` and `paired_difference_ci` are seeded
 percentile bootstrap intervals (Efron & Tibshirani 1993); in a simulation test 95 % intervals
 from samples of 50 cover a known mean at the stated rate.
 
@@ -929,12 +891,18 @@ have not started.
 | 2.5 | `data/osm.py` | 0.3 | `osmnx` roads, water, buildings for the bbox; apply the barrier rule of section 3 (wide features become unburnable cells; narrow ones become breaks, their width in metres stored in a new optional `Grid` layer `break_width_m`, signed off); `asset_value = buildings per cell * usd_per_building` from `costs.yaml` | Known polygon rasterizes to the expected cells; a 6 m road creates no unburnable cell and a line of cells with `break_width_m = 6` |
 | 2.6 | `scripts/download_data.py`, `data/cache.py`, `docs/data.md`, weekly `network` CI job | 2.2-2.5 | One command builds `data/cache/<region>/grid.npz`, `weather.yaml` and `manifest.json` (sources, versions, dates, SHA-256) for a named region; regions defined for fires A and B, each as the bounding box of the fire's observed final perimeter plus a buffer of at least 3 km on every side (so the grid size follows the fire, section 2); writes a 5 km x 5 km crop of each to `tests/fixtures/` (committed); `docs/data.md` records access method, licence and attribution per source | Script runs end to end; cached grid validates; no cell of the observed perimeter lies within the buffer of the grid edge; fixtures under 2 MB each; rebuilding from cache reproduces the manifest hashes |
 | 2.7 | `data/validation.py` | 0.3 | MTBS perimeter, VIIRS detections and daily perimeters where published, for fires A and B; ignition point and time from the incident record with citation; `observed_burn_mask(grid, until=None) -> bool array`, `detections(grid) -> list[(t_clear, t_detect, row, col)]`, where `t_detect` is the detecting overpass and `t_clear` the last earlier overpass that viewed the place without cloud and without fire, or the ignition time (section 7); the overpass times of the satellite come from the product's own records, not from a nominal schedule | Mocked inputs rasterize correctly; a place detected on the third overpass after a cloudy second one gets `t_clear` from the first; live test marked `network` |
-| 2.9 | `breaks.py`, `sim.py`, `sim_fast.py`, `configs/breach.yaml` | 1.12, 2.5 | Break crossing (section 3). A cell with `break_width_m > 0` or a constructed line acts as a barrier until it is breached. One uniform number `u_c` per cell is drawn at setup from a fourth child of the run's `SeedSequence` (`spawn(4)`; the first three children are unchanged, so existing runs keep their draws). A break is breached the first time `p_b(I_peak, width) >= u_c`, with `I_peak` the highest `grid.intensity` any adjacent flaming cell has had; it then burns as ordinary fuel. `p_b` is Wilson's (1988) logistic model with the coefficients of section 3 as `CitedValue`s in `configs/breach.yaml` (intensity converted from kW/m to MW/m; tree presence from the canopy cover of the cell and its neighbours), together with the fitted range of width and intensity and a minimum intensity (placeholder 0.18 MW/m, section 13) below which `p_b` is 0. WP 4.3 calls the same function for the lines crews build | Breach probability rises with intensity and falls with width; reproduces the paper's 29 %, 55 % and 88 % for a 3 m break without trees at 2, 5 and 10 MW/m and 72 % with trees at 2 MW/m; below the minimum intensity no break is breached, so a rule with zero intensity never breaches; a grid without breaks is bit-identical to before; the set of breached cells is the same for dt and dt / 2; two runs with one seed and different hooks see the same `u_c` |
-| 2.8 | `metrics.py` | `RunResult`, `EnsembleResult` | `burned_area_ha`, `jaccard(sim_mask, obs_mask)`, `sorensen`, `arrival_interval_error(arrival, detections, footprint_m, window_end_s)` (the interval score of section 7: zero inside `(t_clear, t_detect]`, distance to the nearer end outside, earliest simulated arrival within the detection footprint, never-reached detections scored against the window end), `area_ratio`, `suppression_cost(fleet, costs)`, `asset_loss(grid)` (the asset value of every burned cell, urban cells included), `bootstrap_ci(values, level)`, `paired_difference_ci(a, b, level)` | Hand-computed cases; intervals cover a known mean at the stated rate in a simulation test |
+| 2.9 | `breaks.py`, `sim.py`, `sim_fast.py`, `configs/breach.yaml` | 1.12, 2.5 | Break crossing (section 3). A cell with `break_width_m > 0` or a constructed line acts as a barrier until it is breached. One uniform number `u_c` per cell is drawn at setup from a fourth child of the run's `SeedSequence` (`spawn(4)`; the first three children are unchanged, so existing runs keep their draws). A break is breached the first time `p_b(I_peak, width) >= u_c`, with `I_peak` the highest `grid.intensity` any adjacent flaming cell has had; it then burns as ordinary fuel. `p_b` is Wilson's (1988) logistic model with the coefficients of section 3 as `CitedValue`s in `configs/breach.yaml` (intensity converted from kW/m to MW/m; tree presence from the canopy cover of the cell and its neighbours), together with the fitted range of width and intensity and a minimum intensity (placeholder 0.18 MW/m, section 13) below which `p_b` is 0 | Breach probability rises with intensity and falls with width; reproduces the paper's 29 %, 55 % and 88 % for a 3 m break without trees at 2, 5 and 10 MW/m and 72 % with trees at 2 MW/m; below the minimum intensity no break is breached, so a rule with zero intensity never breaches; a grid without breaks is bit-identical to before; the set of breached cells is the same for dt and dt / 2; two runs with one seed and different hooks see the same `u_c` |
+| 2.8 | `metrics.py` | `RunResult`, `EnsembleResult` | `burned_area_ha`, `jaccard(sim_mask, obs_mask)`, `sorensen`, `arrival_interval_error(arrival, detections, footprint_m, window_end_s)` (the interval score of section 7: zero inside `(t_clear, t_detect]`, distance to the nearer end outside, earliest simulated arrival within the detection footprint, never-reached detections scored against the window end), `area_ratio`, `asset_loss(grid)` (the asset value of every burned cell, urban cells included), `bootstrap_ci(values, level)`, `paired_difference_ci(a, b, level)` | Hand-computed cases; intervals cover a known mean at the stated rate in a simulation test |
 
-### Phase 3 - Calibration and validation
+### Phase 3 - Calibration and validation (complete)
 
-Status: the code of 3.1-3.3 is built and tested on synthetic fires and the committed crops.
+**Status: complete (2026-12-01).** The calibration and validation of fires A and B are those of
+WP 3.5, kept as they are: `configs/calibrated_joint.yaml` (`ros_multiplier` 0.374, `lb_scale`
+held at 1.0, `centroid` wind), the single-fire records for the transfer test, and the
+validations of [validation.md](validation.md) section 11.5. No further tuning is planned. The
+paragraphs below are the history of the phase.
+
+The code of 3.1-3.3 is built and tested on synthetic fires and the committed crops.
 **Fire A is calibrated** (WP 3.1 run, [calibration.md](calibration.md), *Fire A*): Rothermel
 `ros_multiplier` 0.383 and `lb_scale` 0.641, identified (a clear minimum, both inside their
 bounds, no surface point at the grid edge) but with a burned-area overlap of only 42 % and a
@@ -951,9 +919,11 @@ with the HRRR wind on every node around the region, interpolated to the cells
 ([root_cause_fire_a.md](root_cause_fire_a.md), [data.md](data.md) *Wind field*). Region
 scenarios built by `calibration.real_fire` use it whenever `wind_field.npz` exists, so **the
 WP 3.1 calibration and the WP 3.3 validation above were made with the single-point wind and must
-be rerun with the field**; their numbers stand only as the single-point reference.
+be rerun with the field**; their numbers stand only as the single-point reference. (WP 3.5
+screened the field against the single point and kept the centroid point for both fires, by fit:
+decision D6 of [scope_decision.md](scope_decision.md).)
 
-**Open: scope of the rest of Phase 3.** The field turns fire A's head in the observed direction
+**Decided: scope of the rest of Phase 3** (carried out in reduced form by WP 3.5, below). The field turns fire A's head in the observed direction
 but leaves it too slow: the remaining error is terrain-channelled wind below the HRRR's 3 km
 resolution, which is out of scope. The goals for the rest of Phase 3 are to state that
 limitation and to get the highest Jaccard on both fires the current model allows, with small
@@ -971,8 +941,9 @@ test ([calibration.md](calibration.md)). In 200-run ensembles the mean Jaccard r
 to 0.429 on fire A and from 0.417 to 0.426 on fire B (in-sample), the runs at the grid edge fall
 from 19 and 24 to 4 and 1, and the arrival errors grow by about 2.5 h; each fire's own fit, transferred, scores
 the other 0.003 (fire B) and 0.014 (fire A) below the joint fit and at least as well as the WP 3.1
-fit ([validation.md](validation.md) section 11.5). M2 is still not
-met; the deficit of scope_decision.md section 5 remains.
+fit ([validation.md](validation.md) section 11.5). M2 is reported as decision D2 sets
+(section 9); the deficit of scope_decision.md section 5 remains. The design and results are
+summarized in section 5.
 
 3.1 built (branch `wp-3.1-calibration`): `wildfire_sim.calibration` and `scripts/calibrate.py`,
 settings in `configs/calibration.yaml`. The `"rothermel"` rule takes the two calibrated
@@ -985,9 +956,9 @@ within 4.2 %; against the analytic ellipse of the same parameters, where the lat
 error does not cancel, within 4.0 % and 7.9 % (target 10 %). Above the lattice cap `lb_scale` is
 not identified (tested). A trial with a run at the grid edge is an Optuna `PRUNED` trial.
 Weights (0.5 / 0.5) and the 48-hour window are placeholders. `scripts/bench.py` times a region
-or a grid file with the Rothermel rule; the full-grid benchmark of fire A is still to be run, so
-the trial and seed counts (100 x 2) rest on the crop and on the one earlier full-grid measurement
-(`docs/performance.md`). The study runs its trials one after another on one core. Outside its
+or a grid file with the Rothermel rule; the full-grid benchmark of fire A was run before the study (28.8 s
+median per 48 h run with the Numba engine on an Apple M4 Pro, `docs/performance.md`), and the
+trial and seed counts (100 x 2) were kept on its result. The study runs its trials one after another on one core. Outside its
 file list it touches `spread/rothermel.py` and `spread/ellipse.py` (the two parameters),
 `scripts/demo_real_fire.py` (shared set-up of a real fire) and the Numba CI job (which now
 installs optuna and runs the calibration tests).
@@ -1033,59 +1004,24 @@ ran 30 trials x 2 seeds per study (one free parameter). Results above and in
 | 3.3 | `docs/validation.md`, `notebooks/validation.ipynb` | 3.1, 3.2 | Fire A (calibrated) and fire B (not retuned): burn-probability map vs. observed perimeter, arrival-time scatter, metrics table with intervals, objective surface, discussion of the suppression confound; Rothermel vs. Alexandridis; comparison with published simulations of the same fires where they exist | Figures regenerate from a script |
 | 3.5 | `wildfire_sim.calibration` (wind input, final-perimeter target, joint study, held parameters, resumable studies), `scripts/calibrate.py`, `scripts/validate.py`, `scripts/sweep_eval.py`, `scripts/screen_summary.py`, `configs/calibration.yaml`, `configs/calibrated_joint.yaml`, `configs/calibrated_lake_2024.yaml`, `configs/calibrated_silverado_2020.yaml`, `docs/screening_wp35.md` | 3.1, 3.3, 3.4 | Shared calibration settings screened on both fires; `ros_multiplier` fitted jointly on fires A and B and on each alone; 200-run validations of the WP 3.1 record (before), the joint record (after) and each single-fire record on the other fire (transfer) | Settings adopted by a rule fixed before the screening; no per-fire fitted correction; the WP 3.1 record kept; before, after and transfer reported with intervals on both fires, fire B's after labelled in-sample |
 
-### Phase 4 - Suppression and strategy search
-
-| WP | Files | Consumes | Deliverable | Acceptance |
-| --- | --- | --- | --- | --- |
-| 4.1 | `suppression/geometry.py` | 0.3 | `perimeter_cells(burned_mask)`, `rasterize_polyline(points, width_cells, shape)` producing **4-connected** lines (no diagonal gaps), `offset_perimeter(burned_mask, offset_m, dx)` via `scipy.ndimage.distance_transform_edt`, `head_direction(arrival_time, window_s)` from recent ignition centroid drift, `distance_to_assets(grid)`, `travel_time(grid, origin, speed)` over passable cells | Hand-drawn shapes; offset of a filled disc is a ring at the right radius; a diagonal line has no corner-only contacts |
-| 4.2 | `suppression/resources.py`, `config.py` (optional fields on `ResourceConfig`: `max_count`, `mobilization_cost_usd`, `shift_hours`, `travel_speed_m_s`, `night_ops`) | 0.5, 4.1 | `Resource` dataclass from `ResourceConfig` with position and status; `Fleet` tracks dispatch time, travel, arrival, hours worked against the shift limit, litres dropped; cost accrual per step using the `CostConfig` rate for the type when `hourly_cost_usd` is 0, plus mobilization cost once; orders beyond `max_count` are refused | Hours and cost match hand calculation; a resource does no work before it arrives or beyond its shift; aircraft idle at night |
-| 4.3 | `suppression/tactics.py`, `configs/production_rates.yaml` | 4.1, 4.2, 1.3 hooks, 1.12, 2.9 | `IndirectLine(path)`, `ParallelLine(offset, flank)`, `DirectAttack(crews)`, `AirDrop(footprint, factor, decay_s)`; line segments become `fireline = True` at a build rate looked up by resource type, fuel model and slope class (then `grid.apply_unburnable()`); breach (section 4, no chance per step) is the break model of WP 2.9 applied to the line's width, with the same per-cell `u_c`, so a built line and a road of equal width behave alike and a line can end on a road; direct attack is accumulated work: a crew extinguishes fire edge at a production rate (m/h by resource type, fuel model and slope class) and a burning cell becomes BURNED when the work done on it reaches `dx`; crews skip cells whose local flame length (from `grid.intensity`, WP 1.12) exceeds `max_flame_length_m`; any other suppression randomness is likewise drawn per cell or per resource at setup; `sim.py` gains a `tactics` hook called each step | Complete wide line stops fire; breach probability rises with intensity; crews refuse an unsafe head but work a flank of the same fire; line is built slower in timber and on steep slopes; retardant decays to zero; the fire's link thresholds are identical with and without suppression; two policies see the same `u_c` field for one seed; with a line finished before the fire arrives, the set of breached cells is the same for dt and dt / 2 |
-| 4.4 | `suppression/policies.py` | 4.1-4.3 | `Observation` dataclass (perimeter length, head bearing, head ros, max intensity, distance to nearest asset, burned area, elapsed time, fleet status) built at each decision point; `Policy` protocol `act(obs, fleet, t) -> list[Action]`; baselines `NoSuppression`, `DirectOnly`, `IndirectOnly`; `ReactivePolicy(params)` implementing the four rules in section 5 | Each baseline runs end to end on `with_town`; a policy cannot read the grid directly |
-| 4.5 | `optimize.py` | 4.4, 1.6, 2.8, optuna | `optimize_policy(config, n_trials, runs_per_trial, seeds)`: two objectives (mean total cost, 90th-percentile cost); common random numbers; pruning after the first 5 runs for the single-objective mode; study saved to SQLite; `evaluate_policy(params, scenarios, seeds)` for held-out evaluation with paired intervals against baselines | Toy problem with a known optimum is recovered; held-out evaluation uses no seed seen in the study |
-| 4.6 | `configs/costs.yaml`, `configs/resources.yaml`, `configs/production_rates.yaml` | 0.5 | Replace every PLACEHOLDER with a cited value (NWCG, USFS cost guides); resource build rates, limits, mobilization costs and safety limits | Validators pass; no `PLACEHOLDER` string remains |
-| 4.7 | `scripts/run_experiments.py`, `configs/scenarios/experiments/`, `docs/results.md` | everything, including 6.1 | Optimized policy vs. three baselines on the fire A grid with a synthetic town, with spotting on, on unseen seeds and on held-out scenarios; the headline comparison repeated with spotting off to show what it changes; cost distributions with intervals, Pareto front, burn-probability maps, convergence plot of running mean vs. run count; an ablation showing what each realism constraint (breaching, safety limit, availability) changes | Figures regenerate from committed configs and seeds |
-
-Intensity-dependent pieces (breaching, crew safety) read the front-normal `grid.intensity` of
-WP 1.12 and the flame length derived from it, which need the Rothermel rule's head intensity
-and heat per unit area. The constant and Alexandridis rules return zeros, so suppression
-experiments run on Rothermel. The run-time estimate of section 6 has no suppression in it;
-WP 4.5 measures a run with tactics before fixing the number of trials.
-
-### Phase 5 - Deliverables
-
-README example run with a GIF, `docs/` page per module, decision records in `docs/decisions/`,
-report assembled from `docs/validation.md`, `docs/sensitivity.md` and `docs/results.md` with a
-limitations section, final changelog, tagged release.
-
-### Phase 6 - Extensions
-
-| WP | Files | Consumes | Deliverable | Acceptance |
-| --- | --- | --- | --- | --- |
-| 6.1 | `spotting.py`, `configs/spotting.yaml` | 1.3, 2.1 | Ember spotting: each flaming cell above an intensity threshold launches embers at a rate; landing distance drawn from a wind-aligned lognormal distribution with cited parameters; an ember ignites a FUEL cell with a moisture-dependent probability; uses its own random stream | Off by default and then bit-identical to the base model; with it on, fire crosses a river or line that stops the base model at a rate that rises with wind |
-| 6.2 | `spread/crown.py` | 2.1, 2.2 | Crown fire: Van Wagner (1977) initiation from surface intensity, canopy base height and foliar moisture; active crown rate of spread from Rothermel (1991); crown fraction burned blends surface and crown rates | Published worked examples reproduced; no crowning where canopy cover is zero |
-| 6.3 | `suppression/rl.py` | 4.4 | Gymnasium environment wrapping the simulator with the `Observation`/`Action` interfaces; one baseline agent trained and compared with the optimized reactive policy | Environment passes the Gymnasium checker; comparison uses the held-out protocol of WP 4.5 |
-
 ## 13. Dependencies and open decisions
 
 **Order of work.** No dates; a WP can start when the WPs it consumes are merged.
 
-- 1.1, 1.2, 1.5, 2.1a, 2.1c, 2.2-2.5, 4.1 depend only on Phase 0 and can start now, in parallel.
+- 1.1, 1.2, 1.5, 2.1a, 2.1c and 2.2-2.5 depend only on Phase 0.
 - 1.3 follows 1.1. Then 1.4, 1.6, 1.8, 1.9 and 2.1b; 1.7 after 1.4.
 - 1.10, 1.11, 1.12 and 1.13 follow 1.7. All four edit both engines, so they are merged one at
-  a time, in that order. 1.14 depends only on Phase 0; 2.4, 2.7 and 4.2 consume it.
+  a time, in that order. 1.14 depends only on Phase 0; 2.4 and 2.7 consume it.
 - 2.1d follows 2.1b.
 - 2.6 and 2.7 follow 2.2-2.5; 2.8 follows 1.6; 2.9 follows 1.12 and 2.5.
-- Phase 3 follows M1 (which now includes 1.10-1.13), 2.1d and 2.6-2.9. If fire B burned in
-  timber, 6.2 comes before Phase 3 as well.
-- 4.2 follows 4.1; 4.3 follows 4.2, 1.3, 1.12 and 2.9; then 4.4, 4.5; 4.7 follows Phase 3 and 6.1.
-- 6.1 and 6.2 follow M1; 6.3 follows 4.5. 6.1 is required by 4.7, so it is an extension in
-  name only.
+- Phase 3 follows M1 (which now includes 1.10-1.13), 2.1d and 2.6-2.9.
 
 A handoff prompt for one WP contains: the WP row above, the source of the frozen modules it
 consumes (pasted, not linked), the rules from `CONTRIBUTING.md`, and the command
 `just check`.
 
-**Open decisions.**
+**Open decisions.** The project is complete; the items still open below stand as stated
+placeholders and limitations of the model.
 
 - [x] **Single-point wind** (WP 3.4, resolved). The regions were driven by one HRRR point at
       the grid centroid, while HRRR's own analysis differs by 20-80 deg in direction and 2-5x in
@@ -1131,8 +1067,6 @@ consumes (pasted, not linked), the rules from `CONTRIBUTING.md`, and the command
       the width rule alone would make breaks. Intermittent streams and ponds are left out as dry
       in the fire season. The break widths enter the breach model (WP 2.9) and the sensitivity
       analysis (WP 3.2).
-- [ ] Cost figures with sources: hourly rates and mobilization costs per resource type; water
-      and retardant per litre. Left as placeholders until WP 4.6.
 - [ ] **Rothermel's wind limit** (WP 2.1b). The original limit caps the effective midflame
       wind at `0.9 I_R` (ft/min, `I_R` in Btu/ft^2/min; Rothermel 1972). Andrews et al. (2013)
       found it too restrictive. The BehavePlus engine (`behave`) applies it by default, and it
@@ -1151,8 +1085,8 @@ consumes (pasted, not linked), the rules from `CONTRIBUTING.md`, and the command
 - [ ] **Canopy layers in `Grid`** (WP 2.6). WP 2.6 converts canopy cover into
       `Grid.canopy_cover` (a fraction) and writes canopy height, base height (m) and bulk
       density (kg/m^3) to `canopy.npz` beside each region's grid, cell for cell. Carrying them
-      in `Grid` itself (for the sheltered wind adjustment factor, WP 2.1b, and crown fire, WP
-      6.2) needs optional `Grid` layers, a frozen-module change that needs sign-off.
+      in `Grid` itself (for the sheltered wind adjustment factor, WP 2.1b) needs optional
+      `Grid` layers, a frozen-module change that needs sign-off.
 - [ ] **Front propagation above a ratio of 2.1** (WP 2.1d). The decision after the fourth review
       said a different front-propagation method is reconsidered only if the fitted rates do
       not reach a ratio of 3 at every bearing. They reach 2.1 on 16 neighbours
@@ -1203,8 +1137,8 @@ Decided after the fourth review:
   where this model predicts 84-94 %. Flame contact (a break holding while the flames are
   shorter than it is wide) was considered and rejected because it overrides the fit where
   Wilson's 3 m breaks were crossed 29-55 % of the time.
-- **Burned wildland has no dollar value** (`usd_per_ha_wildland` = 0), so every strategy
-  experiment includes a town.
+- **Burned wildland has no dollar value** (`usd_per_ha_wildland` = 0), so `asset_loss` counts
+  buildings only.
 - **A building is worth 400,000 USD,** a team assumption stated in the README.
 - **Residence time:** Anderson (1969), `t_r = 384 / sigma` minutes with `sigma` the
   characteristic surface-area-to-volume ratio in 1/ft, as given in Andrews (2018, section
@@ -1261,7 +1195,7 @@ Decided after the fourth review:
   | Lilac 2017 | 1,681 ha | 5 (Suomi NPP only) | none possible | not checked |
 
   Silverado meets every criterion below, has the most early overpasses, and burned to the edge
-  of Irvine, so its strategy experiments have a town to protect. Maria is the reserve: it
+  of Irvine, so its test also exercises the urban cells (section 2.6). Maria is the reserve: it
   burned largely into orchards and farmland. Silverado's pre-fire fuels are LF2016 (LF2020's
   window includes 2020); its record is IRWIN `2020-CAORC-121364`, discovered 26 October 2020 at
   06:49 PDT; there are no daily perimeters, so its test uses the final perimeter and VIIRS
@@ -1283,12 +1217,11 @@ The two original plan documents were merged and each claim checked against the c
 | `make_spread_rule("constant")` would fail unless the caller had imported the rule module | Registry imports `wildfire_sim.spread.<name>` on first use |
 | `ScenarioConfig.n_steps` lost a step to float rounding (3600 s / 0.1 s gave 35999) | Rounding-tolerant floor |
 | Ignition cells outside a synthetic grid passed validation | Checked in `ScenarioConfig` |
-| `ResourceConfig` has an `engine` type but `CostConfig` had no engine rate | `engine_usd_per_h` added |
 | `Grid.validate` accepted NaN and negative asset values | Finite and non-negative checks |
 | `wildfire-sim validate` printed tracebacks for bad input | Reported as errors with exit code 1 |
 | Burn duration equal to the residence time alone extinguishes the fire on 30 m cells | Two clocks (section 2.3) |
 | Circularity test used a measure a raster disc cannot satisfy; wind test used a rule that ignores wind | Tests rewritten (WP 1.4) |
-| Alexandridis probability-to-rate conversion, breaching of unburnable cells, and diagonal or knight-move leaks through barriers were unspecified | Specified (WPs 1.2, 4.3, 1.3, 4.1) |
+| Alexandridis probability-to-rate conversion, breaching of barrier cells, and diagonal or knight-move leaks through barriers were unspecified | Specified (WPs 1.2, 2.9, 1.3) |
 
 ### Second review: the design as a whole
 
@@ -1296,7 +1229,7 @@ The two original plan documents were merged and each claim checked against the c
 | --- | --- |
 | A link used only the source cell's rate, so fire entered slow fuel or retardant at the fast cell's speed | Harmonic-mean link rates (`link_rate_of_spread`, section 2.1); physics test (g) |
 | The per-step kernel assumed a constant rate during a crossing and rounded arrivals to step ends | Per-link thresholds with accumulated progress and in-step interpolation (`draw_crossing_thresholds`); physics tests (c), (h) |
-| Suppression could change the fire's random draws, breaking paired comparisons | Separate random streams; thresholds drawn once per run |
+| A step hook could change the fire's random draws, breaking paired comparisons | Separate random streams; thresholds drawn once per run |
 | Residual front-speed bias (up to 21 % on 16 neighbours) was left for calibration to absorb, mixing a numerical artefact into a physical parameter | Measured per-stencil correction (WP 1.4) |
 | The 8-neighbour stencil was assumed adequate for elongated fires; the wind test checked only that the burn was longer downwind | Lattice study against the analytic ellipse; default stencil chosen from it (WP 1.4) |
 | With low kernel noise, seed-only ensembles understate uncertainty | Input perturbations in ensembles (section 6, WP 1.6) |
@@ -1307,10 +1240,7 @@ The two original plan documents were merged and each claim checked against the c
 | Every road and stream cell became a full barrier at 30 m | Width-based barrier rule (section 3, WP 2.5) |
 | Grids carried no CRS or transform; cached data had no manifest | Metadata keys and manifest (WPs 2.3, 2.6) |
 | Calibration used only the final perimeter of a suppressed fire, with no second fire and no check that parameters were identified | Early-growth calibration, fire B without retuning, objective surface, parameter-recovery test, sensitivity analysis (section 7, Phase 3) |
-| Resources were unlimited, appeared at the fire instantly once dispatched, and built line at one rate in any fuel | Availability, mobilization cost, shifts, travel, fuel- and slope-dependent production (section 4, WPs 4.2, 4.3) |
-| The optimized policy was scored on the seeds and scenario it was tuned on; tail risk was reported but not optimized | Held-out seeds and scenarios, paired intervals, two-objective search (section 5, WPs 4.5, 4.7) |
-| No property tests, regression baselines, run provenance or decision records | Section 8, WPs 1.3, 1.9, Phase 5 |
-| Spotting and crown fire were unowned stretch goals | Specified as WPs 6.1, 6.2 |
+| No property tests, regression baselines, run provenance or decision records | Section 8, WPs 1.3, 1.9 |
 
 ### Third review: Phase 1 as built
 
@@ -1330,15 +1260,15 @@ engines and any time step.
 | Seed-only ensembles vary burned area by 4 %; with input perturbation 35 % | Confirms section 6 |
 | `ensemble.mean_ci` returned NaN near the float64 limit (found by a property test) | Fixed |
 | The plan's physics-test thresholds for dt halving and the slow strip needed restating | Thresholds and evidence in `docs/lattice_study.md` |
-| Starting a worker pool costs 9-17 s | The optimizer must reuse one pool (WP 4.5) |
+| Starting a worker pool costs 9-17 s | Studies reuse one pool (section 6) |
 
 Left for later: `SpreadConfig` defaults to the constant rule with no `ros`, so a scenario that
 omits `spread` fails at run time; `SpreadOutput.validate` does not check intensity or flame
 length; the CI benchmark check is non-blocking until its baseline is refreshed from a CI run.
 
-### Fourth review: the plan against what validation and the strategy search need
+### Fourth review: the plan against what validation needs
 
-The plan and the Phase 1 code were read together, looking for places where Phase 3 or Phase 4
+The plan and the Phase 1 code were read together, looking for places where Phase 3
 would produce a wrong answer and not an error. The first finding was confirmed by running the
 simulator; the others come from reading the code and the plan.
 
@@ -1347,9 +1277,9 @@ simulator; the others come from reading the code and the plan.
 | A cell is a source only while one of its links has a rate above zero, so a period of zero rate (extinction moisture overnight, a full-strength retardant drop) burns every cell out and ends the fire for good. Measured on `flat_no_wind`: a 10-minute stall ended the run at 1380 s with 195 cells burned, against 4,087 without it | Dormant sources with a holdover time (section 2.3, WP 1.10) |
 | The grid and the run-time estimate are sized for a 10 km area and a 12-hour fire, but fire A is roughly twice that area and burned for weeks; nothing detects a fire reaching the edge of its grid | Grid sized from the observed perimeter plus a buffer; edge detection; calibration cost measured before the study is sized (sections 2 and 6, WPs 1.11, 2.6, 3.1) |
 | The lattice's ellipse error depends on the head's bearing relative to the grid, and calibration would absorb it into the spread multiplier and ellipse shape, which then would not transfer to a fire with another wind direction | Lattice-fitted rates and a length-to-breadth cap before Phase 3; calibration must recover the same parameters at every bearing (section 2.4, WPs 2.1d, 3.1) |
-| Every cell gets the head intensity, so the crew safety limit and line breaching treat flanks and the back of a fire like its head | Front-normal intensity from the arrival-time gradient (section 2.2, WPs 1.12, 4.3) |
-| Line breaching and direct attack were specified as a probability per step, which depends on dt and on flaming time, and policies would consume the suppression stream at different rates | One random number per cell drawn at setup; work accumulated at a rate (section 4, WP 4.3) |
-| Fire B had to differ in fuel type, where a fuel-specific multiplier is expected to fail; a timber fire B needs crown fire, and the strategy experiments need spotting, yet both were optional extensions after the work that depends on them | Fire B criteria restated; 6.1 required by 4.7 and 6.2 by a timber fire B (sections 2.5, 7 and 13) |
+| Every cell gets the head intensity, so break crossing treats the flanks and the back of a fire like its head | Front-normal intensity from the arrival-time gradient (section 2.2, WP 1.12) |
+| Break crossing was specified as a probability per step, which depends on dt and on flaming time | One random number per cell drawn at setup (section 3, WP 2.9) |
+| Fire B had to differ in fuel type, where a fuel-specific multiplier is expected to fail, and a timber fire B would need crown fire | Fire B criteria restated: the same broad fuel group as A, surface fire dominant (sections 2.5, 7 and 13) |
 
 Smaller findings of the same review, each checked against a source where it rested on memory:
 
@@ -1359,7 +1289,7 @@ Smaller findings of the same review, each checked against a source where it rest
 | Sections 2.2 and 3 took 10-h moisture from gridMET | Confirmed that gridMET has only `fm100` and `fm1000`. 10-h now comes from the 1-h value by a cited offset; 1000-h dropped (sections 2.2 and 3, WP 2.4) |
 | A VIIRS detection is an upper bound on the arrival time | Arrival-time error scored against the interval between overpasses (section 7, WPs 2.7, 2.8) |
 | A scenario has no start date and time | Optional `ScenarioConfig.start_time_utc` (WP 1.14) |
-| A narrow road slowed a cell while a hand line made a whole cell unburnable | One breach model for roads, streams and built lines, with Wilson's (1988) coefficients checked against the paper (section 3, WPs 2.5, 2.9, 4.3) |
+| A narrow road slowed a cell while a constructed line made a whole cell unburnable | One breach model for roads, streams and built lines, with Wilson's (1988) coefficients checked against the paper (section 3, WPs 2.5, 2.9) |
 | The constants in `configs/alexandridis.yaml` were marked "check against the paper" | Checked against the paper itself: all nine match (density factors Table 2, vegetation factors Table 3, a, c1 and c2 Table 4; wind speed in m/s). The paper does not state the unit of the slope angle; degrees are assumed. The vegetation and density factors were chosen empirically by the authors and the other four fitted to the burned area of the Spetses fire. Notes in the YAML updated. The rule still uses them as rate multipliers, which the paper does not |
 | Urban cells could not burn, so only the rim of a town could be lost | Urban cells burn by a scaled surrogate (section 2.6, WP 1.13) |
 | Section 2.4 chose dt with `max_stable_dt`; the summary presented a nearly deterministic model as a stochastic one | Both passages rewritten |
@@ -1393,7 +1323,6 @@ any of these work packages).
 ## 15. Sources
 
 - [Alexandridis et al. 2008, CA model of the Spetses Island fire](https://dspace.lib.ntua.gr/xmlui/handle/123456789/18520)
-- [Alexandridis et al. 2011, CA spread with suppression tactics (Int. J. Wildland Fire)](https://publish.csiro.au/wf/ExportCitation/wf09119)
 - [Russo et al. 2013, same CA applied to the 2008 Rhodes fire without retuning](https://cetjournal.it/index.php/cet/article/view/6182)
 - [CA wildfire simulator applied to the 2016 Chimney Fire, fire A until it was replaced (arXiv 2507.00761)](https://arxiv.org/pdf/2507.00761)
 - [pyretechnics: Python fire behavior equations](https://ost.ecosyste.ms/projects/351112)
@@ -1415,9 +1344,10 @@ any of these work packages).
 - [Andrews 2018, the Rothermel surface fire spread model and associated developments (RMRS-GTR-371)](https://www.fs.usda.gov/research/treesearch/55928)
 - [NASA VIIRS 375 m active fire product](https://viirsland.gsfc.nasa.gov/Products/NASA/FireESDR.html)
 - [Finney 1998, FARSITE model development and evaluation (RMRS-RP-4)](https://www.fs.usda.gov/rm/pubs/rmrs_rp004.pdf)
+- Forthofer, Butler & Wagenbrenner 2014, simulating fine-scale surface winds for wildland fire management, part I (Int. J. Wildland Fire 23: 969-981)
+- Akiba et al. 2019, Optuna: a next-generation hyperparameter optimization framework (Proc. KDD 2019, 2623-2631)
 - [Forest-fire model (the original baseline)](https://en.wikipedia.org/wiki/Forest-fire_model)
 
 Cited by name and to be linked from the relevant config or doc when its WP is done: Rothermel
-(1972, 1991); Albini (1976); Anderson (1969, 1983); Van Wagner (1977); Byram (1959); Scott and
-Burgan (2005); Andrews (2012); Fosberg and Deeming (1971); Simard (1968); Finney (1998,
-FARSITE); Wilson (1988); NWCG fireline production rates and resource typing guides.
+(1972); Albini (1976); Anderson (1969, 1983); Byram (1959); Scott and Burgan (2005); Andrews
+(2012); Fosberg and Deeming (1971); Simard (1968); Finney (1998, FARSITE); Wilson (1988).

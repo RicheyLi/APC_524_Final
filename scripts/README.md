@@ -13,4 +13,3 @@ Command-line entry points that are not part of the installed package.
 | `sensitivity.py` | 3.2 | Morris screening of burned area and head arrival time over the main inputs (`configs/sensitivity.yaml`); regenerates the CSVs and figures of `docs/sensitivity.md` |
 | `validate.py` | 3.3 | ensemble of a fire with the calibrated parameters (fire B not retuned) scored against its observations: metrics with intervals, edge count, burn-probability map, arrival scatter, objective surface, convergence; `--rule alexandridis`, `--compare` two rules, `--synthetic` for a synthetic observed fire; writes to `docs/img/validation/` (see `docs/validation.md`) |
 | `paired_runs.py` | 3.5 | paired (same-seed) difference of a per-run score between two `validate.py` ensembles (`_runs.csv`), with a bootstrap interval over the pairs (see `docs/validation.md` section 11.5) |
-| `run_experiments.py` | 4.7 | optimized policy vs. baselines, figures for the report |
