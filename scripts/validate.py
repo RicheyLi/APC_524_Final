@@ -71,7 +71,6 @@ from typing import Any
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
@@ -81,6 +80,7 @@ from wildfire_sim.calibration import (
     CalibratedParams,
     load_calibrated,
     load_calibration_settings,
+    parse_truth,
     real_fire,
 )
 from wildfire_sim.calibration import synthetic_target as make_synthetic_target
@@ -106,7 +106,7 @@ from wildfire_sim.evaluation import (
 from wildfire_sim.sensitivity import available_engine, ignition_cell
 from wildfire_sim.sim import model_provenance
 from wildfire_sim.spread import make_spread_rule
-from wildfire_sim.viz import PROBABILITY_CMAP
+from wildfire_sim.viz import PROBABILITY_CMAP, new_figure
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img" / "validation"
 SYNTHETIC_STAMP = "SYNTHETIC OBSERVED FIRE - NOT A VALIDATION RESULT"
@@ -115,20 +115,6 @@ VERMILLION, SKY_BLUE, PURPLE, GREEN, BLUE = "#D55E00", "#56B4E9", "#CC79A7", "#0
 
 
 # ----------------------------------------------------------------------------- helpers
-
-
-def _truth(items: list[str]) -> dict[str, float]:
-    out = {}
-    for item in items:
-        name, sep, value = item.partition("=")
-        if not sep:
-            raise ValueError(f"--truth takes NAME=VALUE, got {item!r}")
-        out[name.strip()] = float(value)
-    return out
-
-
-def _fmt(value: float) -> str:
-    return "nan" if math.isnan(value) else ("inf" if math.isinf(value) else f"{value:.6g}")
 
 
 def _json_value(value: Any) -> Any:
@@ -144,12 +130,6 @@ def _json_value(value: Any) -> Any:
 
 def _hours(t_s: float, observed: Observed) -> float:
     return (t_s - observed.ignition_s) / 3600.0
-
-
-def _figure(width: float, height: float) -> Figure:
-    fig = Figure(figsize=(width, height), dpi=100, layout="constrained")
-    FigureCanvasAgg(fig)
-    return fig
 
 
 def _title(fig: Figure, ax: Axes, title: str, stamps: Sequence[str]) -> None:
@@ -177,9 +157,9 @@ def write_metrics(rows: Sequence[MetricRow], path: Path) -> None:
                     r.metric,
                     r.comparison,
                     r.statistic,
-                    _fmt(r.value),
-                    _fmt(r.lower),
-                    _fmt(r.upper),
+                    format(r.value, ".6g"),
+                    format(r.lower, ".6g"),
+                    format(r.upper, ".6g"),
                     r.n_runs,
                     r.units,
                     r.note,
@@ -218,19 +198,19 @@ def write_runs(result: ValidationRuns, observed: Observed, path: Path) -> None:
                 [
                     i,
                     r.seed,
-                    *(_fmt(r.perturbation[k]) for k in keys),
-                    _fmt(r.reached_edge_s),
-                    _fmt(_hours(r.reached_edge_s, observed)),
-                    _fmt(r.burned_area_ha),
-                    _fmt(r.jaccard_window),
-                    _fmt(r.sorensen_window),
-                    _fmt(r.jaccard_final),
-                    _fmt(r.sorensen_final),
-                    _fmt(r.inside_fraction),
-                    _fmt(r.median_error_h),
-                    _fmt(r.mean_error_h),
-                    *(_fmt(a) for a in r.area_ratio),
-                    _fmt(r.lb_capped_cell_hours),
+                    *(format(r.perturbation[k], ".6g") for k in keys),
+                    format(r.reached_edge_s, ".6g"),
+                    format(_hours(r.reached_edge_s, observed), ".6g"),
+                    format(r.burned_area_ha, ".6g"),
+                    format(r.jaccard_window, ".6g"),
+                    format(r.sorensen_window, ".6g"),
+                    format(r.jaccard_final, ".6g"),
+                    format(r.sorensen_final, ".6g"),
+                    format(r.inside_fraction, ".6g"),
+                    format(r.median_error_h, ".6g"),
+                    format(r.mean_error_h, ".6g"),
+                    *(format(a, ".6g") for a in r.area_ratio),
+                    format(r.lb_capped_cell_hours, ".6g"),
                     r.breaches,
                 ]
             )
@@ -259,13 +239,13 @@ def write_detections(summaries: Sequence[DetectionSummary], observed: Observed, 
                 [
                     d.row,
                     d.col,
-                    _fmt(_hours(d.t_clear, observed)),
-                    _fmt(_hours(d.t_detect, observed)),
-                    _fmt(_hours(s.q05, observed)),
-                    _fmt(_hours(s.median, observed)),
-                    _fmt(_hours(s.q95, observed)),
-                    _fmt(s.reached_fraction),
-                    _fmt(s.median_error_s / 3600.0),
+                    format(_hours(d.t_clear, observed), ".6g"),
+                    format(_hours(d.t_detect, observed), ".6g"),
+                    format(_hours(s.q05, observed), ".6g"),
+                    format(_hours(s.median, observed), ".6g"),
+                    format(_hours(s.q95, observed), ".6g"),
+                    format(s.reached_fraction, ".6g"),
+                    format(s.median_error_s / 3600.0, ".6g"),
                 ]
             )
 
@@ -286,7 +266,7 @@ def write_convergence(rows: Sequence[tuple[int, float, float, float, float]], pa
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(["runs", "burned_area_ha", "running_mean_ha", "lower_ha", "upper_ha"])
         for n, area, mean, lo, hi in rows:
-            writer.writerow([n, _fmt(area), _fmt(mean), _fmt(lo), _fmt(hi)])
+            writer.writerow([n, format(area, ".6g"), format(mean, ".6g"), format(lo, ".6g"), format(hi, ".6g")])
 
 
 def surface_rows(record: CalibratedParams) -> list[dict[str, Any]] | None:
@@ -311,7 +291,9 @@ def write_surface(rows: Sequence[dict[str, Any]], path: Path) -> None:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: _fmt(v) if isinstance(v, float) else ("" if v is None else v) for k, v in row.items()})
+            writer.writerow(
+                {k: format(v, ".6g") if isinstance(v, float) else ("" if v is None else v) for k, v in row.items()}
+            )
 
 
 # ----------------------------------------------------------------------------- figures
@@ -326,7 +308,7 @@ def plot_burn_probability(prob: np.ndarray, observed: Observed, title: str, stam
     """Burn probability of the runs inside the grid with the observed perimeters, detections and ignition."""
     h, w = prob.shape
     dx = observed.dx
-    fig = _figure(8.0, 7.5)
+    fig = new_figure(8.0, 7.5)
     ax = fig.add_subplot()
     image = ax.imshow(
         prob,
@@ -395,7 +377,7 @@ def plot_arrival(
     than the window end is drawn at the window end as a triangle.
     """
     end = observed.window_hours
-    fig = _figure(7.5, 7.0)
+    fig = new_figure(7.5, 7.0)
     ax = fig.add_subplot()
     ax.plot([0, end], [0, end], color="0.5", linewidth=1, linestyle="--")
     for s in summaries:
@@ -444,7 +426,7 @@ def plot_convergence(
     """Running mean of the burned area with its interval and the target precision band."""
     n = np.array([r[0] for r in rows])
     mean, lo, hi = (np.array([r[k] for r in rows]) for k in (2, 3, 4))
-    fig = _figure(8.0, 4.8)
+    fig = new_figure(8.0, 4.8)
     ax = fig.add_subplot()
     ax.fill_between(n, lo, hi, color=SKY_BLUE, alpha=0.4, linewidth=0, label="interval of the running mean")
     ax.plot(n, mean, color=BLUE, linewidth=1.5, label="running mean")
@@ -465,7 +447,7 @@ def plot_surface(record: CalibratedParams, rows: Sequence[dict[str, Any]], stamp
     names = list(record.params)
     if len(names) != 2:
         return False
-    fig = _figure(7.0, 5.8)
+    fig = new_figure(7.0, 5.8)
     ax = fig.add_subplot()
     scored = [r for r in rows if not r["rejected"]]
     rejected = [r for r in rows if r["rejected"]]
@@ -655,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.window_hours is None:
             ap.error("--synthetic needs --window-hours")
         try:
-            truth = _truth(args.truth)
+            truth = parse_truth(args.truth)
         except ValueError as exc:
             ap.error(str(exc))
         base = load_scenario(args.synthetic)

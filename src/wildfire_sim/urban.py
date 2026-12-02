@@ -22,14 +22,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
 from wildfire_sim.grid import Grid
 from wildfire_sim.types import BoolArray, FloatArray, LandUse
 
 
-class UrbanModel(BaseModel):
+class UrbanModel(_Strict):
     """How urban cells burn (``configs/urban.yaml``).
 
     Attributes:
@@ -39,8 +39,6 @@ class UrbanModel(BaseModel):
             every direction. 0 makes urban cells unburnable.
         residence_factor: Dimensionless factor >= 1 on the flame residence time of an urban cell.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     fuel_model: CitedValue
     ros_factor: CitedValue

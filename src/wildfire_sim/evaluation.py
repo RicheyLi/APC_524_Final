@@ -48,7 +48,6 @@ References:
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import math
 import multiprocessing
 import time
@@ -59,11 +58,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
 from wildfire_sim import sim
 from wildfire_sim.calibration import CalibratedParams, RealFire, Target
-from wildfire_sim.config import CitedValue, ScenarioConfig, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, ScenarioConfig, _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import sha256_file
 from wildfire_sim.data.validation import Detection
 from wildfire_sim.ensemble import (
     ScaledRateRule,
@@ -96,10 +96,6 @@ ParamStatus = Literal["placeholder", "calibrated", "synthetic"]
 
 
 # ----------------------------------------------------------------------------- settings
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class EnsembleSigmas(_Strict):
@@ -212,7 +208,7 @@ class ParameterRecord:
             params=dict(record.params),
             source=record.source,
             path=str(path),
-            sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+            sha256=sha256_file(Path(path)),
             calibrated_on=None if record.provenance is None else record.provenance.target,
             fitted_on=tuple(record.fitted_on),
             fixed=dict(record.fixed),

@@ -57,9 +57,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
 from wildfire_sim.grid import Grid
 from wildfire_sim.types import BoolArray, CellState, FloatArray, LandUse, Stencil
 
@@ -74,10 +74,8 @@ NEIGHBOURS_8: tuple[tuple[int, int], ...] = ((-1, -1), (-1, 0), (-1, 1), (0, -1)
 # ----------------------------------------------------------------------------- the model
 
 
-class BreachParams(BaseModel):
+class BreachParams(_Strict):
     """Schema of ``configs/breach.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     intercept: CitedValue
     intensity_coef: CitedValue

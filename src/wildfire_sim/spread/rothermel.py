@@ -60,9 +60,9 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
 from wildfire_sim.grid import Grid, Weather
 from wildfire_sim.sim import FlameLengthModel, flame_length_from_intensity, load_flame_length_model
 from wildfire_sim.spread import register
@@ -834,7 +834,7 @@ def residence_times(table: FuelModelTable | None = None, moisture: FuelMoisture 
 LatticeRates = Literal["fitted", "sampled"]
 
 
-class RothermelParams(BaseModel):
+class RothermelParams(_Strict):
     """Schema of ``configs/rothermel.yaml``.
 
     Attributes:
@@ -849,8 +849,6 @@ class RothermelParams(BaseModel):
         lattice_cap_fitted: Stencil size -> largest ratio the lattice represents with fitted rates.
         lattice_cap_sampled: The same with sampled rates.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     ten_m_to_twenty_ft: CitedValue
     sheltered_crown_fill: CitedValue

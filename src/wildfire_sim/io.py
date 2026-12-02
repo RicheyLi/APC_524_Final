@@ -42,7 +42,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
@@ -369,8 +368,7 @@ def burned_area_figure(areas_m2: FloatArray) -> Figure:
     Args:
         areas_m2: ``(n,)`` burned area of each run, m^2 (n >= 1).
     """
-    fig = Figure(figsize=(10.0, 4.0), dpi=100.0, layout="constrained")
-    FigureCanvasAgg(fig)
+    fig = viz.new_figure(10.0, 4.0)
     _burned_area_panels(areas_m2, fig)
     return fig
 

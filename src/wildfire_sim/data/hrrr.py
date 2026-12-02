@@ -44,7 +44,6 @@ from __future__ import annotations
 import contextlib
 import csv
 import datetime as dt
-import hashlib
 import json
 import math
 import time
@@ -58,6 +57,7 @@ from typing import Any
 
 import numpy as np
 
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, optional_import
 from wildfire_sim.data.terrain import TargetGrid
 
@@ -369,11 +369,10 @@ class HrrrSeries:
 
 def hrrr_cache_key(lat: float, lon: float, start: dt.datetime, n_hours: int) -> str:
     """``hrrr-`` + 16 hex digits identifying a (point, hours) request."""
-    canon = json.dumps(
+    return request_key(
         {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "start": start.astimezone(dt.UTC).isoformat(), "n": n_hours},
-        sort_keys=True,
+        "hrrr-",
     )
-    return "hrrr-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def _write(path: Path, hours: Sequence[HrrrHour]) -> None:
@@ -422,11 +421,9 @@ def fetch_hrrr_point(
     """
     start = _check_start(start_utc, n_hours)
     directory = Path(cache_root) / hrrr_cache_key(lat, lon, start, n_hours)
-    data, manifest_path = directory / "hourly.csv", directory / "manifest.json"
-    if data.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(data.read_bytes()).hexdigest() != manifest["sha256"]["hourly.csv"]:
-            raise ValueError(f"{directory}: hourly.csv does not match its manifest hash; delete the directory")
+    data = directory / "hourly.csv"
+    manifest = verified_manifest(directory, data.name)
+    if manifest is not None:
         return HrrrSeries(_read(data), directory, manifest)
 
     fetch = urllib_get if get is None else get
@@ -469,12 +466,12 @@ def fetch_hrrr_point(
         "n_hours": n_hours,
         "fields": FIELDS,
         "sampling": "bilinear at the point; 10 m wind rotated from grid-relative to true north",
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "files": {t.isoformat(): p for t, (_, p, _) in zip(times, results, strict=True)},
-        "sha256": {"hourly.csv": hashlib.sha256(data.read_bytes()).hexdigest()},
+        "sha256": {"hourly.csv": sha256_file(data)},
         "attribution": "NOAA High-Resolution Rapid Refresh (HRRR), NOAA Open Data Dissemination program",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return HrrrSeries(hours, directory, manifest)
 
 
@@ -661,11 +658,9 @@ class HrrrWindField:
 def wind_grid_key(target: TargetGrid) -> str:
     """16 hex digits identifying a fire grid (CRS, transform, shape) for the wind cache."""
     crs = optional_import("rasterio.crs").CRS.from_user_input(target.crs).to_wkt()
-    canon = json.dumps(
-        {"crs": crs, "transform": [repr(x) for x in _transform_tuple(target.transform)], "shape": list(target.shape)},
-        sort_keys=True,
+    return request_key(
+        {"crs": crs, "transform": [repr(x) for x in _transform_tuple(target.transform)], "shape": list(target.shape)}
     )
-    return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def _write_wind(
@@ -715,17 +710,17 @@ def _write_wind(
         "n_hours": len(times),
         "fields": WIND_FIELDS,
         "processing": "grid-relative u, v rotated to earth-relative at each node's longitude; float32",
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "files": files,
-        "sha256": {data.name: hashlib.sha256(data.read_bytes()).hexdigest()},
+        "sha256": {data.name: sha256_file(data)},
         "attribution": "NOAA High-Resolution Rapid Refresh (HRRR), NOAA Open Data Dissemination program",
     }
-    (directory / f"wind-{key}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / f"wind-{key}.json", manifest)
 
 
 def _read_wind(data: Path, manifest_path: Path) -> HrrrWindField:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if hashlib.sha256(data.read_bytes()).hexdigest() != manifest["sha256"][data.name]:
+    if sha256_file(data) != manifest["sha256"][data.name]:
         raise ValueError(f"{data}: does not match its manifest hash; delete it and {manifest_path.name}")
     window, hrrr_grid = manifest["window"], manifest["hrrr_grid"]
     with np.load(data, allow_pickle=False) as z:

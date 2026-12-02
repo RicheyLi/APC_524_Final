@@ -37,9 +37,6 @@ References:
 
 from __future__ import annotations
 
-import datetime as dt
-import hashlib
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +44,7 @@ from typing import Any
 
 import numpy as np
 
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, BBox, optional_import
 from wildfire_sim.types import FloatArray
 
@@ -123,8 +121,7 @@ def py3dep_source(bbox: BBox, resolution_m: int, path: Path) -> None:
 
 def dem_cache_key(bbox: BBox, resolution_m: int) -> str:
     """16 hex digits naming the cache directory of a (bounding box, resolution) DEM."""
-    canon = json.dumps({"aoi": bbox.aoi(), "dataset": "3DEP", "resolution_m": resolution_m}, sort_keys=True)
-    return "dem-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
+    return request_key({"aoi": bbox.aoi(), "dataset": "3DEP", "resolution_m": resolution_m}, "dem-")
 
 
 def fetch_dem(
@@ -148,11 +145,8 @@ def fetch_dem(
     """
     directory = Path(cache_root) / dem_cache_key(bbox, resolution_m)
     path = directory / "dem.tif"
-    manifest_path = directory / "manifest.json"
-    if manifest_path.exists() and path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(path.read_bytes()).hexdigest() != manifest["sha256"]["dem.tif"]:
-            raise ValueError(f"{directory}: dem.tif does not match its manifest hash; delete the directory")
+    manifest = verified_manifest(directory, path.name)
+    if manifest is not None:
         return DemFile(path, manifest)
     directory.mkdir(parents=True, exist_ok=True)
     (source or py3dep_source)(bbox, resolution_m, path)
@@ -162,11 +156,11 @@ def fetch_dem(
         "resolution_m": resolution_m,
         "crs": DEM_CRS,
         "bbox_wgs84": {"west": bbox.west, "south": bbox.south, "east": bbox.east, "north": bbox.north},
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "sha256": {"dem.tif": hashlib.sha256(path.read_bytes()).hexdigest()},
+        "accessed_utc": utc_now(),
+        "sha256": {"dem.tif": sha256_file(path)},
         "attribution": "U.S. Geological Survey, 3D Elevation Program (public domain)",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return DemFile(path, manifest)
 
 

@@ -84,11 +84,11 @@ from typing import Annotated, Any
 
 import numpy as np
 import scipy
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from wildfire_sim import __version__
 from wildfire_sim.breaks import BreakState, draw_breach_thresholds
-from wildfire_sim.config import CitedValue, IgnitionConfig, ScenarioConfig, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, IgnitionConfig, ScenarioConfig, _Strict, configs_dir, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.grid import Grid, Weather
 from wildfire_sim.spread import make_spread_rule
@@ -122,15 +122,13 @@ _UNBURNABLE = int(CellState.UNBURNABLE)
 # ----------------------------------------------------------------------------- parameter tables
 
 
-class _FuelModelTable(BaseModel):
+class _FuelModelTable(_Strict):
     """A duration, s, per fuel model with a default: the schema of the per-fuel parameter tables.
 
     Attributes:
         default: Value, s, for fuel models without an entry.
         by_fuel_model: Fuel model number (as in ``Grid.fuel_model``) -> value, s.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     default: CitedValue
     by_fuel_model: dict[int, CitedValue] = Field(default_factory=dict)
@@ -174,10 +172,8 @@ class HoldoverTable(_FuelModelTable):
         return self
 
 
-class KernelCorrectionEntry(BaseModel):
+class KernelCorrectionEntry(_Strict):
     """Front-speed correction (dimensionless) measured for one (stencil, arrival_shape) pair."""
-
-    model_config = ConfigDict(extra="forbid")
 
     stencil: StencilSize
     arrival_shape: Annotated[float, Field(ge=1)]
@@ -186,10 +182,8 @@ class KernelCorrectionEntry(BaseModel):
     note: str = ""
 
 
-class KernelCorrectionTable(BaseModel):
+class KernelCorrectionTable(_Strict):
     """Front-speed corrections (``configs/kernel_correction.yaml``); link rates are divided by them."""
-
-    model_config = ConfigDict(extra="forbid")
 
     entries: list[KernelCorrectionEntry] = Field(default_factory=list)
 
@@ -219,15 +213,13 @@ def load_residence_times(path: str | Path | None = None) -> ResidenceTimeTable:
     return load_yaml(configs_dir() / "residence_time.yaml" if path is None else path, ResidenceTimeTable)
 
 
-class FlameLengthModel(BaseModel):
+class FlameLengthModel(_Strict):
     """Byram's (1959) flame length ``L = coefficient * I ** exponent`` (``configs/flame_length.yaml``).
 
     Attributes:
         coefficient: Flame length, m, at an intensity of 1 kW/m.
         exponent: Dimensionless power of the fireline intensity (kW/m).
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     coefficient: CitedValue
     exponent: CitedValue

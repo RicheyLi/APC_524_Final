@@ -55,9 +55,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
 from wildfire_sim.grid import Weather, WeatherSeries
 from wildfire_sim.types import FloatArray
 
@@ -65,16 +65,14 @@ STATE_OF_WEATHER_CODES = (0, 1, 2, 3)
 """0 clear, 1 scattered clouds, 2 broken clouds, 3 overcast (NFDRS state-of-weather codes)."""
 
 
-class SkyCorrection(BaseModel):
+class SkyCorrection(_Strict):
     """Fuel-level correction for one state-of-weather code."""
-
-    model_config = ConfigDict(extra="forbid")
 
     temperature_add_f: CitedValue
     humidity_factor: CitedValue
 
 
-class FuelMoistureParams(BaseModel):
+class FuelMoistureParams(_Strict):
     """Schema of ``configs/fuel_moisture.yaml``.
 
     Attributes:
@@ -83,8 +81,6 @@ class FuelMoistureParams(BaseModel):
         state_of_weather: Code (0-3) -> correction to temperature (deg F, added) and relative
             humidity (multiplied).
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     one_hour_factor: CitedValue
     ten_hour_factor: CitedValue

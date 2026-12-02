@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
 from wildfire_sim.grid import Grid, Weather
 from wildfire_sim.spread import register
 from wildfire_sim.spread.base import SpreadOutput
@@ -43,10 +43,6 @@ slope give about 3.7); it only guards against overflow to ``inf`` for absurd inp
 
 
 # ----------------------------------------------------------------------------- schema
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class VegetationFactors(_Strict):

@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from enum import IntEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import imageio.v3 as iio
 import numpy as np
@@ -65,6 +65,7 @@ __all__ = [
     "animate",
     "classify_grid",
     "frames_from_arrival",
+    "new_figure",
     "plot_arrival",
     "plot_burn_probability",
     "plot_state",
@@ -168,11 +169,15 @@ _CATEGORY_NORM = BoundaryNorm(np.arange(_N_CLASSES + 1) - 0.5, _N_CLASSES)
 # ------------------------------------------------------------------ helpers
 
 
-def _new_axes(figsize: tuple[float, float] = (7.5, 5.5), dpi: float = 100.0) -> Axes:
-    """A fresh Axes on a new off-screen Agg figure (not registered with any global figure manager)."""
-    fig = Figure(figsize=figsize, dpi=dpi, layout="constrained")
+def new_figure(width: float = 7.5, height: float = 5.5, dpi: float = 100.0) -> Figure:
+    """A new off-screen Agg figure (size in inches), not registered with any global figure manager."""
+    fig = Figure(figsize=(width, height), dpi=dpi, layout="constrained")
     FigureCanvasAgg(fig)
-    return fig.add_subplot()
+    return fig
+
+
+def _new_axes() -> Axes:
+    return new_figure().add_subplot()
 
 
 def _parent(ax: Axes) -> Figure | SubFigure:
@@ -524,8 +529,8 @@ def animate(
     t_last = frames[-1][0]
     _, t_unit = _time_unit(t_last)
 
-    fig = Figure(figsize=(7.5, 5.5), dpi=dpi, layout="constrained")
-    canvas = FigureCanvasAgg(fig)
+    fig = new_figure(dpi=dpi)
+    canvas = cast(FigureCanvasAgg, fig.canvas)
     ax = fig.add_subplot()
     extent, _, unit = _extent(result.grid.shape, result.grid.dx)
     image = ax.imshow(

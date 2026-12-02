@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
-import hashlib
 import io
 import json
 import math
@@ -64,6 +63,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from wildfire_sim.data._manifest import MANIFEST, read_json, sha256_file, write_json
 from wildfire_sim.data.cache import Perimeter, Region, fetch_mtbs_perimeter, perimeter_mask
 from wildfire_sim.data.landfire import DEFAULT_CACHE, UrllibHttp, optional_import
 from wildfire_sim.data.terrain import TargetGrid
@@ -128,10 +128,6 @@ def tai93_to_utc(seconds: float) -> dt.datetime:
     for _ in range(2):  # the count depends on the UTC time itself; two passes settle it
         utc = naive - dt.timedelta(seconds=sum(1 for d in _LEAP_SECONDS if utc >= d))
     return utc
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _ms(value: Any) -> dt.datetime | None:
@@ -251,7 +247,7 @@ def fetch_ignition(irwin_id: str, *, cache_root: str | Path = DEFAULT_CACHE, htt
         f"{dt.datetime.now(dt.UTC).date().isoformat()}",
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(ignition.to_json(), indent=2) + "\n", encoding="utf-8")
+    write_json(path, ignition.to_json())
     return ignition
 
 
@@ -762,8 +758,8 @@ def fetch_viirs(
     """
     directory = Path(cache_root) / f"viirs-{name}"
     directory.mkdir(parents=True, exist_ok=True)
-    manifest_path = directory / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"granules": {}}
+    manifest_path = directory / MANIFEST
+    manifest = read_json(manifest_path) or {"granules": {}}
     listings = manifest.setdefault("listings", {})
     key = "|".join([",".join(repr(float(v)) for v in box), *(t.astimezone(dt.UTC).isoformat() for t in (start, end))])
     if key in listings:
@@ -781,7 +777,7 @@ def fetch_viirs(
     else:
         pairs = find_overpasses(*box, start, end, http=http)
         listings[key] = [{**dataclasses.asdict(p), "time_start": p.time_start.isoformat()} for p in pairs]
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        write_json(manifest_path, manifest)
     client = earthdata
     windows = []
     for i, pair in enumerate(pairs):
@@ -800,12 +796,12 @@ def fetch_viirs(
                 "geo_url": pair.geo_url,
                 "satellite": pair.satellite,
                 "covers_region": window is not None,
-                "sha256": _sha256(path) if window is not None else None,
+                "sha256": sha256_file(path) if window is not None else None,
             }
             manifest["granules"][path.name] = entry
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            write_json(manifest_path, manifest)
         if entry["covers_region"]:
-            if _sha256(path) != entry["sha256"]:
+            if sha256_file(path) != entry["sha256"]:
                 raise ValueError(f"{path} does not match its manifest hash; delete it")
             windows.append(SwathWindow.load(path))
     return sorted(windows, key=lambda w: w.time_utc)

@@ -83,10 +83,10 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from wildfire_sim import __version__
-from wildfire_sim.config import CitedValue, ScenarioConfig, WeatherConfig, configs_dir, dump_yaml, load_yaml
+from wildfire_sim.config import CitedValue, ScenarioConfig, WeatherConfig, _Strict, configs_dir, dump_yaml, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.data.cache import load_regions
 from wildfire_sim.data.landfire import DEFAULT_CACHE
@@ -113,10 +113,6 @@ WindMode = Literal["field", "centroid", "ignition"]
 WIND_MODES: tuple[WindMode, ...] = ("field", "centroid", "ignition")
 
 # ----------------------------------------------------------------------------- settings
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class ParameterBound(_Strict):
@@ -370,6 +366,17 @@ def synthetic_detections(
         t_clear = max(float(times[k - 1]), ignition_s) if k > 0 else ignition_s
         out.append(Detection(t_clear, float(times[k]), r, c))
     return sorted(out, key=lambda d: (d.t_detect, d.row, d.col))
+
+
+def parse_truth(items: Sequence[str]) -> dict[str, float]:
+    """Rule parameters of a synthetic truth from ``NAME=VALUE`` strings (the scripts' ``--truth``)."""
+    out = {}
+    for item in items:
+        name, sep, value = item.partition("=")
+        if not sep:
+            raise ValueError(f"--truth takes NAME=VALUE, got {item!r}")
+        out[name.strip()] = float(value)
+    return out
 
 
 def synthetic_target(

@@ -86,9 +86,9 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import ScenarioConfig, WeatherConfig, configs_dir, load_yaml
+from wildfire_sim.config import ScenarioConfig, WeatherConfig, _Strict, configs_dir, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.ensemble import ScaledRateRule, perturb_config, perturbed_wind_field
 from wildfire_sim.grid import Grid
@@ -259,7 +259,7 @@ _WEATHER_FIELDS = (
 )
 
 
-class SensitivityInput(BaseModel):
+class SensitivityInput(_Strict):
     """One screened input: what it changes and over which range (``configs/sensitivity.yaml``).
 
     Exactly one of ``range`` (continuous; ``scale`` linear or log) and ``levels`` (discrete) is
@@ -281,8 +281,6 @@ class SensitivityInput(BaseModel):
     * ``break_width_scale``: factor on every ``break_width_m > 0`` of the grid.
     * ``parameter_file``: the value at dotted ``key`` of the parameter file ``file`` in ``configs/``.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     target: InputTarget
     range: tuple[float, float] | None = None
@@ -336,7 +334,7 @@ class SensitivityInput(BaseModel):
         return lo + x * (hi - lo)
 
 
-class SensitivityScenario(BaseModel):
+class SensitivityScenario(_Strict):
     """One landscape and weather on which the inputs are screened.
 
     Attributes:
@@ -349,8 +347,6 @@ class SensitivityScenario(BaseModel):
         head_distance_m: Distance from the ignition cell for the head arrival time, m.
         inputs: Names of the screened inputs (keys of :attr:`SensitivityStudy.inputs`).
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     description: Annotated[str, Field(min_length=1)]
     scenario: ScenarioConfig
@@ -371,7 +367,7 @@ class SensitivityScenario(BaseModel):
         return self
 
 
-class SensitivityStudy(BaseModel):
+class SensitivityStudy(_Strict):
     """Schema of ``configs/sensitivity.yaml``: the Morris design, the inputs and the scenarios.
 
     Attributes:
@@ -383,8 +379,6 @@ class SensitivityStudy(BaseModel):
         inputs: Input name -> definition.
         scenarios: Scenario name -> definition.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     levels: Annotated[int, Field(ge=2)] = 4
     trajectories: Annotated[int, Field(ge=2)]

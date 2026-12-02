@@ -46,7 +46,6 @@ Everything here except the region table needs the ``geo`` extra (``uv sync --ext
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import math
 import os
@@ -60,9 +59,17 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
-from wildfire_sim.config import WeatherConfig, configs_dir, load_costs, load_yaml
+from wildfire_sim.config import WeatherConfig, _Strict, configs_dir, load_costs, load_yaml
+from wildfire_sim.data._manifest import (
+    MANIFEST,
+    read_json,
+    sha256_file,
+    utc_now,
+    verified_manifest,
+    write_json,
+)
 from wildfire_sim.data.hrrr import HrrrWindField, fetch_hrrr_wind_field, hrrr_cache_key
 from wildfire_sim.data.landfire import (
     DEFAULT_CACHE,
@@ -111,10 +118,8 @@ _FIRE_ID = re.compile(r"^[A-Z]{2}\d{19}$")
 # ----------------------------------------------------------------------------- regions
 
 
-class Region(BaseModel):
+class Region(_Strict):
     """One study region (``configs/regions.yaml``)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     role: Literal["A", "B"]
     description: Annotated[str, Field(min_length=1)]
@@ -154,10 +159,8 @@ class Region(BaseModel):
         return self
 
 
-class Regions(BaseModel):
+class Regions(_Strict):
     """Schema of ``configs/regions.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     regions: dict[str, Region]
 
@@ -193,15 +196,6 @@ class Perimeter:
         return float(self.properties["latitude"]), float(self.properties["longitude"])
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _read_manifest(directory: Path) -> dict[str, Any] | None:
-    path = directory / "manifest.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-
-
 def write_yaml_lf(model: BaseModel, path: Path) -> None:
     """Write ``model`` as YAML with ``\\n`` line ends on every platform, so its SHA-256 does not
     depend on the machine (``config.dump_yaml`` uses the platform's line ends)."""
@@ -228,11 +222,9 @@ def fetch_mtbs_perimeter(
     if not _FIRE_ID.match(fire_id):
         raise ValueError(f"not an MTBS fire id: {fire_id!r}")
     directory = Path(cache_root) / f"mtbs-{fire_id}"
-    path, manifest_path = directory / "perimeter.geojson", directory / "manifest.json"
-    if path.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if _sha256(path) != manifest["sha256"]["perimeter.geojson"]:
-            raise ValueError(f"{directory}: perimeter.geojson does not match its manifest hash; delete the directory")
+    path = directory / "perimeter.geojson"
+    manifest = verified_manifest(directory, path.name)
+    if manifest is not None:
         feature = json.loads(path.read_text(encoding="utf-8"))["features"][0]
         return Perimeter(feature["geometry"], feature["properties"], path, manifest)
     client = UrllibHttp() if http is None else http
@@ -265,11 +257,11 @@ def fetch_mtbs_perimeter(
         "fire_id": fire_id,
         "layer": name,
         "url": url,
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "sha256": {"perimeter.geojson": _sha256(path)},
+        "accessed_utc": utc_now(),
+        "sha256": {"perimeter.geojson": sha256_file(path)},
         "attribution": "Monitoring Trends in Burn Severity (MTBS), USDA Forest Service and USGS (public domain)",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return Perimeter(feature["geometry"], feature["properties"], path, manifest)
 
 
@@ -595,17 +587,12 @@ def build_region(
 
     n_hours = math.ceil(duration_s / 3600)
     first_day, last_day = solar_dates_needed(lon, region.weather_start_utc, n_hours)
-    gridmet_dir = root / gridmet_cache_key(lat, lon, first_day, last_day)
-    gridmet_manifest = (
-        json.loads((gridmet_dir / "manifest.json").read_text(encoding="utf-8"))
-        if (gridmet_dir / "manifest.json").exists()
-        else None
-    )
+    gridmet_manifest = read_json(root / gridmet_cache_key(lat, lon, first_day, last_day) / MANIFEST)
     manifest: dict[str, Any] = {
         "region": name,
         "role": region.role,
         "description": region.description,
-        "built_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "built_utc": utc_now(),
         "grid": {
             "crs": str(crs),
             "transform": terrain.metadata["transform"],
@@ -624,7 +611,7 @@ def build_region(
             "days": region.weather_days,
             "live_moisture_samples": {
                 "file": "configs/live_fuel_moisture.yaml",
-                "sha256": _sha256(configs_dir() / "live_fuel_moisture.yaml"),
+                "sha256": sha256_file(configs_dir() / "live_fuel_moisture.yaml"),
             },
         },
         "sources": {
@@ -633,19 +620,19 @@ def build_region(
             "dem": dem.manifest,
             "osm": osm.manifest,
             "gridmet": gridmet_manifest,
-            "hrrr": _read_manifest(root / hrrr_cache_key(lat, lon, region.weather_start_utc, n_hours))
+            "hrrr": read_json(root / hrrr_cache_key(lat, lon, region.weather_start_utc, n_hours) / MANIFEST)
             if region.weather_source == "hrrr"
             else None,
         },
-        "sha256": {f: _sha256(directory / f) for f in OUTPUT_FILES},
+        "sha256": {f: sha256_file(directory / f) for f in OUTPUT_FILES},
     }
     if wind is not None:
         manifest["wind_field"] = wind_field_manifest(wind)
-        manifest["sha256"][WIND_FIELD_FILE] = _sha256(directory / WIND_FIELD_FILE)
+        manifest["sha256"][WIND_FIELD_FILE] = sha256_file(directory / WIND_FIELD_FILE)
     crop_path = None
     if fixtures_dir is not None:
         crop_path = write_crop(name, grid, target, perimeter.origin, weather, Path(fixtures_dir))
-        manifest["crop"] = {"file": crop_path.name, "sha256": _sha256(crop_path)}
+        manifest["crop"] = {"file": crop_path.name, "sha256": sha256_file(crop_path)}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")
     return RegionBuild(directory, grid, manifest, crop_path)
 
@@ -727,7 +714,7 @@ def build_wind_field(
     write_wind_field(wind, region, path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["wind_field"] = wind_field_manifest(wind)
-    manifest["sha256"][WIND_FIELD_FILE] = _sha256(path)
+    manifest["sha256"][WIND_FIELD_FILE] = sha256_file(path)
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")
     return path
 

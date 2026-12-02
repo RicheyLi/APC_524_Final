@@ -39,9 +39,6 @@ References:
 
 from __future__ import annotations
 
-import datetime as dt
-import hashlib
-import json
 import math
 import re
 import time
@@ -51,9 +48,10 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, BBox, optional_import
 from wildfire_sim.data.terrain import TargetGrid
 from wildfire_sim.grid import Grid
@@ -92,10 +90,8 @@ FeatureKind = Literal["water", "road_barrier", "water_barrier", "break", "buildi
 # ----------------------------------------------------------------------------- parameters
 
 
-class OsmParams(BaseModel):
+class OsmParams(_Strict):
     """Schema of ``configs/osm.yaml`` (see that file for the meaning and source of each value)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     barrier_highways: list[str]
     barrier_highways_source: Annotated[str, Field(min_length=1)]
@@ -283,8 +279,7 @@ class OsmFeatures:
 
 def osm_cache_key(bbox: BBox) -> str:
     """``osm-`` + 16 hex digits identifying a (bounding box, query) request."""
-    canon = json.dumps({"aoi": bbox.aoi(), "tags": OSM_TAGS, "columns": KEEP_COLUMNS}, sort_keys=True)
-    return "osm-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
+    return request_key({"aoi": bbox.aoi(), "tags": OSM_TAGS, "columns": KEEP_COLUMNS}, "osm-")
 
 
 def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: OsmSource | None = None) -> OsmFeatures:
@@ -299,11 +294,9 @@ def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: Osm
         ImportError: ``geopandas`` (or ``osmnx``, for a download) is not installed.
     """
     directory = Path(cache_root) / osm_cache_key(bbox)
-    path, manifest_path = directory / "features.geojson", directory / "manifest.json"
-    if path.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(path.read_bytes()).hexdigest() != manifest["sha256"]["features.geojson"]:
-            raise ValueError(f"{directory}: features.geojson does not match its manifest hash; delete the directory")
+    path = directory / "features.geojson"
+    manifest = verified_manifest(directory, path.name)
+    if manifest is not None:
         return OsmFeatures(path, manifest)
     gpd = optional_import("geopandas")
     gdf = (osmnx_source if source is None else source)(bbox, OSM_TAGS)
@@ -317,12 +310,12 @@ def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: Osm
         "dataset": "OpenStreetMap",
         "bbox_wgs84": {"west": bbox.west, "south": bbox.south, "east": bbox.east, "north": bbox.north},
         "query_tags": OSM_TAGS,
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "n_features": len(out),
-        "sha256": {"features.geojson": hashlib.sha256(path.read_bytes()).hexdigest()},
+        "sha256": {"features.geojson": sha256_file(path)},
         "attribution": ATTRIBUTION,
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return OsmFeatures(path, manifest)
 
 

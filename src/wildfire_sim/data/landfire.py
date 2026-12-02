@@ -54,7 +54,6 @@ References:
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import importlib
 import io
 import json
@@ -69,9 +68,10 @@ from pathlib import Path
 from typing import Annotated, Any, Protocol
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import configs_dir, load_yaml
+from wildfire_sim.config import _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import MANIFEST, read_json, request_key, sha256_file, utc_now, write_json
 from wildfire_sim.types import IntArray, LandUse
 
 PRODUCTS: tuple[str, ...] = ("FBFM40", "CC", "CH", "CBH", "CBD")
@@ -110,10 +110,8 @@ def optional_import(module: str) -> Any:
 # ----------------------------------------------------------------------------- versions
 
 
-class LandfireVersion(BaseModel):
+class LandfireVersion(_Strict):
     """One LANDFIRE version (``configs/landfire_versions.yaml``)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     disturbance_years: tuple[int, int]
     on_service: bool
@@ -138,10 +136,8 @@ class LandfireVersion(BaseModel):
         return f"{self.layer_prefix}_{product}"
 
 
-class LandfireVersions(BaseModel):
+class LandfireVersions(_Strict):
     """Schema of ``configs/landfire_versions.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     source: Annotated[str, Field(min_length=1)]
     versions: dict[str, LandfireVersion]
@@ -202,8 +198,7 @@ class BBox:
 
 def cache_key(bbox: BBox, version: str, products: Sequence[str] = PRODUCTS) -> str:
     """16 hex digits identifying a (bounding box, version, products) request: the cache directory name."""
-    canon = json.dumps({"aoi": bbox.aoi(), "version": version, "products": list(products)}, sort_keys=True)
-    return hashlib.sha256(canon.encode()).hexdigest()[:16]
+    return request_key({"aoi": bbox.aoi(), "version": version, "products": list(products)})
 
 
 # ----------------------------------------------------------------------------- the LFPS job API
@@ -388,10 +383,6 @@ class LandfireLayers:
     manifest: dict[str, Any]
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _manifest(
     bbox: BBox, version: str, products: Sequence[str], files: dict[str, tuple[Path, int]], source: dict[str, Any]
 ) -> dict[str, Any]:
@@ -402,29 +393,28 @@ def _manifest(
         "version": version,
         "products": list(products),
         "bbox_wgs84": {"west": bbox.west, "south": bbox.south, "east": bbox.east, "north": bbox.north},
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "source": source,
         "files": {p: {"file": f.name, "band": b} for p, (f, b) in files.items()},
-        "sha256": {n: _sha256(directory / n) for n in names},
+        "sha256": {n: sha256_file(directory / n) for n in names},
         "attribution": "LANDFIRE, U.S. Department of the Interior and U.S. Department of Agriculture (public domain)",
     }
 
 
 def _read_cache(directory: Path, products: Sequence[str]) -> LandfireLayers | None:
-    path = directory / "manifest.json"
-    if not path.exists():
+    manifest = read_json(directory / MANIFEST)
+    if manifest is None:
         return None
-    manifest = json.loads(path.read_text(encoding="utf-8"))
     files = {p: (directory / v["file"], int(v["band"])) for p, v in manifest["files"].items()}
     if list(manifest["products"]) != list(products) or not all(f.exists() for f, _ in files.values()):
         return None
-    if any(_sha256(directory / n) != h for n, h in manifest["sha256"].items()):
+    if any(sha256_file(directory / n) != h for n, h in manifest["sha256"].items()):
         raise ValueError(f"{directory}: a cached file does not match its manifest hash; delete the directory")
     return LandfireLayers(directory, files, manifest)
 
 
 def _write_cache(directory: Path, files: dict[str, tuple[Path, int]], manifest: dict[str, Any]) -> LandfireLayers:
-    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return LandfireLayers(directory, files, manifest)
 
 

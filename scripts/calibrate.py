@@ -71,6 +71,7 @@ from wildfire_sim.calibration import (
     load_calibration_settings,
     objective_surface,
     observed_target,
+    parse_truth,
     real_fire,
     run_joint_study,
     run_study,
@@ -81,16 +82,6 @@ from wildfire_sim.calibration import (
 from wildfire_sim.config import ScenarioConfig, WeatherConfig, load_scenario, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.data.cache import load_regions
-
-
-def _truth(items: list[str]) -> dict[str, float]:
-    out = {}
-    for item in items:
-        name, sep, value = item.partition("=")
-        if not sep:
-            raise ValueError(f"--truth takes NAME=VALUE, got {item!r}")
-        out[name.strip()] = float(value)
-    return out
 
 
 def _format(ev: Evaluation | JointEvaluation) -> str:
@@ -199,7 +190,7 @@ def _synthetic(
     seeds = settings.seeds(args.seeds)
     footprint = float(settings.footprint_m.value)
     try:
-        truth = _truth(args.truth)
+        truth = parse_truth(args.truth)
     except ValueError as exc:
         ap.error(str(exc))
     base = load_scenario(args.synthetic)

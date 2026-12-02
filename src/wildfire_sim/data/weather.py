@@ -85,10 +85,8 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
-import hashlib
 import io
 import itertools
-import json
 import math
 import re
 import urllib.parse
@@ -98,9 +96,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, WeatherConfig, WeatherPoint, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, WeatherConfig, WeatherPoint, _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, BBox, UrllibHttp
 from wildfire_sim.spread.moisture import FuelMoistureParams, dead_fuel_moisture, load_fuel_moisture_params
 
@@ -137,38 +136,30 @@ class GetBytes(Protocol):
 # ----------------------------------------------------------------------------- parameters
 
 
-class PartonLogan(BaseModel):
+class PartonLogan(_Strict):
     """Coefficients of the Parton & Logan (1981) diurnal temperature model."""
-
-    model_config = ConfigDict(extra="forbid")
 
     a: CitedValue
     b: CitedValue
     c: CitedValue
 
 
-class LiveScenario(BaseModel):
+class LiveScenario(_Strict):
     """Live herbaceous and woody fuel moisture of one scenario, fractions."""
-
-    model_config = ConfigDict(extra="forbid")
 
     herb: CitedValue
     woody: CitedValue
 
 
-class SeasonalScenario(BaseModel):
+class SeasonalScenario(_Strict):
     """Calendar month (1-12) -> live moisture scenario name."""
-
-    model_config = ConfigDict(extra="forbid")
 
     source: Annotated[str, Field(min_length=1)]
     months: dict[int, str]
 
 
-class WeatherParams(BaseModel):
+class WeatherParams(_Strict):
     """Schema of ``configs/weather.yaml`` (see that file for the meaning and source of each value)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     parton_logan: PartonLogan
     wind_amplitude_m_s: CitedValue
@@ -285,20 +276,16 @@ class NfmdSample:
     moisture: float
 
 
-class LiveMoistureSite(BaseModel):
+class LiveMoistureSite(_Strict):
     """A sampling site of ``configs/live_fuel_moisture.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     lat: Annotated[float, Field(ge=-90, le=90)]
     lon: Annotated[float, Field(ge=-180, le=180)]
     location_source: Annotated[str, Field(min_length=1, description="how the location was obtained")]
 
 
-class LiveMoistureRecord(BaseModel):
+class LiveMoistureRecord(_Strict):
     """One sample of ``configs/live_fuel_moisture.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     site: str
     date: dt.date
@@ -307,10 +294,8 @@ class LiveMoistureRecord(BaseModel):
     source: str
 
 
-class LiveMoistureSamples(BaseModel):
+class LiveMoistureSamples(_Strict):
     """Schema of ``configs/live_fuel_moisture.yaml`` (see that file for the sources)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     sources: dict[str, Annotated[str, Field(min_length=1)]]
     sites: dict[str, LiveMoistureSite]
@@ -800,11 +785,10 @@ class GridmetDaily:
 
 def gridmet_cache_key(lat_deg: float, lon_deg: float, start: dt.date, end: dt.date) -> str:
     """``gridmet-`` + 16 hex digits identifying a (point, date range) request."""
-    canon = json.dumps(
+    return request_key(
         {"lat": f"{lat_deg:.6f}", "lon": f"{lon_deg:.6f}", "start": start.isoformat(), "end": end.isoformat()},
-        sort_keys=True,
+        "gridmet-",
     )
-    return "gridmet-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def fetch_gridmet(
@@ -829,11 +813,9 @@ def fetch_gridmet(
     if end < start:
         raise ValueError("end must not be before start")
     directory = Path(cache_root) / gridmet_cache_key(lat_deg, lon_deg, start, end)
-    manifest_path, data_path = directory / "manifest.json", directory / "daily.csv"
-    if manifest_path.exists() and data_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(data_path.read_bytes()).hexdigest() != manifest["sha256"]["daily.csv"]:
-            raise ValueError(f"{directory}: daily.csv does not match its manifest hash; delete the directory")
+    data_path = directory / "daily.csv"
+    manifest = verified_manifest(directory, data_path.name)
+    if manifest is not None:
         return GridmetDaily(_read_daily(data_path), directory, manifest)
 
     client: GetBytes = UrllibHttp() if http is None else http
@@ -857,14 +839,14 @@ def fetch_gridmet(
         "point_wgs84": {"lat": lat_deg, "lon": lon_deg},
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "source": sources,
-        "sha256": {"daily.csv": hashlib.sha256(data_path.read_bytes()).hexdigest()},
+        "sha256": {"daily.csv": sha256_file(data_path)},
         "attribution": "gridMET, Abatzoglou (2013), Int. J. Climatol. 33, 121-131; Climatology Lab, University of "
         "California Merced",
         "note": "days after the dataset's last permanent slice are provisional and may change",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return GridmetDaily(days, directory, manifest)
 
 
