@@ -225,8 +225,8 @@ stencil loses the rounding that noise gave it (its round-fire speed then varies 
   either (geometric limit: head -48 %, flank -18 %), and even 48 neighbours give -35 % / -11 %.
 
 Rothermel's length-to-breadth ratio (plan section 2.2) reaches 1.5 at a midflame wind of about
-2 m/s, 3 at about 4.8 m/s and 6 at about 7.5 m/s, so the strong-wind runs the strategy search
-cares about are exactly where the lattice is weakest.
+2 m/s, 3 at about 4.8 m/s and 6 at about 7.5 m/s, so strong-wind runs, such as fire B's Santa
+Ana run, are exactly where the lattice is weakest.
 
 ## 4. Recommendations
 
@@ -311,7 +311,7 @@ of the ray from the ignition to the head, to the two widest points and to the ba
   head rate. Only 3 % of the cells of that fire burn above 0.9 of the head intensity.
 
 The last two are the lattice limit of section 3, not a fault of the estimator, and they matter:
-breaching and the crew safety limit read this intensity. They are recorded as a strict expected
+break crossing reads this intensity. They are recorded as a strict expected
 failure and were for WP 2.1d to remove with lattice-fitted rates and the length-to-breadth cap.
 Section 7 has the outcome: the cap keeps the rule below LB 3, and at the cap one case is still
 outside 20 %.
@@ -390,8 +390,8 @@ rate is kept, so a capped fire is drawn rounder than its wind and slope imply: i
 too wide, its head is right. A ratio of 2.1 is an effective midflame wind of about 3.4 m/s,
 for open grass a 10 m wind of about 10.7 m/s. Each run records the burning cell-hours in which
 the cap applied (`provenance["lb_capped_cell_hours"]`, also in `summary.json`), and
-`wildfire-sim run` warns when it is above 0. Strong-wind runs of the strategy search will hit
-the cap; the plan's fire B check compares the observed wind with it.
+`wildfire-sim run` warns when it is above 0. Strong-wind runs hit the cap; the plan's fire B
+check compares the observed wind with it.
 
 **Intensity (section 6) with fitted rates.** Mean simulated over analytic intensity, seeds 0-2:
 
@@ -409,9 +409,8 @@ plan's 20 %: at the cap with the head between stencil directions, the head cells
 22.5 degree ray crosses the slower side next to it. Shape and intensity differ here because the
 head *extent* is right (+0.8 %) while the cells on the head *bearing* sit on that side. It is
 recorded as a strict expected failure (`tests/test_intensity.py::test_plan_target_at_the_cap`).
-Breaching and the crew safety limit read this intensity, so near the head of a strongly
-wind-driven fire they are somewhat lenient: a lower intensity breaches less and lets crews
-closer.
+Break crossing reads this intensity, so near the head of a strongly wind-driven fire it is
+somewhat lenient: a lower intensity breaches less.
 
 ## Test thresholds
 

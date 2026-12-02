@@ -329,7 +329,7 @@ its overlap with the final perimeter (Jaccard 0.45) is higher than fire A's. The
 covers the centre of the real burn but also spreads north and east of the ignition, and misses
 the real fire's western and southern lobes. Its western boundary is straight and sharp, the shape
 a mapped break leaves when the model does not cross it; the real fire did burn beyond it, which
-spotting (not modelled in Phase 3; WP 6.1) could explain. Fire B's score is against a perimeter
+spotting (not modelled) could explain. Fire B's score is against a perimeter
 that includes suppression (section 3), so its closer area match is not evidence that the
 calibrated rate is right for it.
 

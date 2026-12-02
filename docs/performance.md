@@ -1,7 +1,7 @@
 # Performance (WP 1.7)
 
 Where a simulation run spends its time, the compiled (Numba) engine, measured seconds per run
-for both engines, the M1 performance target, and what ensembles and the strategy search cost
+for both engines, the M1 performance target, and what ensembles and calibration studies cost
 at these speeds.
 
 Regenerate the numbers with
@@ -29,8 +29,8 @@ are dimensionless.
 - **Proposed M1 target** (section *M1 performance target*): reference run under 2 s (8
   neighbours) / 4 s (16) with the NumPy engine and under 0.3 s / 0.5 s with Numba; CI fails on
   a slowdown of more than 20 % in calibration-normalised time.
-- **Cost:** an ensemble of 200 runs takes about 4 min (NumPy, 1 core) or 30 s (Numba, 1 core);
-  the 15,000-run optimisation about 4.8 h (NumPy, 1 core) or 7 min (Numba, 8 workers).
+- **Cost:** an ensemble of 200 runs takes about 4 min (NumPy, 1 core) or 30 s (Numba, 1 core)
+  on the reference grid.
 
 ## Machine
 
@@ -208,7 +208,7 @@ the plane fit is skipped where the rule's head intensity is zero. Without them t
 engine was 18-28 % slower on this workload. The CI baseline (`scripts/bench_baseline.json`)
 was not regenerated here; it should be refreshed from a CI run once these are merged.
 
-## Cost of ensembles and of the strategy search
+## Cost of ensembles
 
 This replaces the order-of-magnitude table of the plan's section 6 (10 km area, 12-hour fire,
 dt = 30 s, 1440 steps). Per-run times are the measured serial ensemble times, stencil 8
@@ -224,14 +224,13 @@ scaling factors.
 | --- | --- | --- | --- | --- | --- |
 | One scenario | 1 | 1.1 s / 2.5 s | - | 0.14 s / 0.23 s | - |
 | One ensemble | 200 | 3.8 min / 8.3 min | 1.3 min / 2.5 min | 29 s / 47 s | 20 s / 25 s (start-up dominated) |
-| One optimisation | 300 candidates x 50 runs = 15,000 | 4.8 h / 10.4 h | 1.4 h / 3.0 h | 36 min / 59 min | 7 min / 12 min |
 
-(Each cell: 8 neighbours / 16 neighbours. Optimisation times on 8 workers assume one worker
-pool for the whole search: calling `run_ensemble(n_workers=8)` once per candidate would add
-300 pool start-ups, another 45-85 min.)
+(Each cell: 8 neighbours / 16 neighbours. A study that runs many ensembles should keep one
+worker pool: calling `run_ensemble(n_workers=8)` once per ensemble adds a 9-17 s start-up each
+time.)
 
-Not included: suppression hooks (Phase 4) run in Python once per step and will add to every
-run; Rothermel (Phase 2) changes only the cached rule evaluation, which is under 3 % of a run
+Not included: step hooks run in Python once per step and add to every run that uses them;
+Rothermel (Phase 2) changes only the cached rule evaluation, which is under 3 % of a run
 unless the weather changes every step.
 
 ## Numbers for the plan
@@ -242,7 +241,6 @@ For docs/plan.md section 6 (not edited by this work package): replace the estima
 | --- | --- | --- | --- |
 | One scenario | 1 | 1.1-2.5 s | 0.14-0.23 s |
 | One ensemble | 200 | 4-8 min (1 core), 1.3-2.5 min (8 workers) | 30-50 s (1 core), 20-25 s (8 workers) |
-| One optimisation | 15,000 | 4.8-10.4 h (1 core), 1.4-3 h (8 workers) | 36-59 min (1 core), 7-12 min (8 workers) |
 
 ## Real grids: break crossing and the hourly rule (WP 2.9 follow-up)
 

@@ -1,9 +1,8 @@
 # wildfire-sim
 
 APC 524 final project: a cellular-automaton (CA) wildfire spread model whose ignition
-probabilities come from a physical rate of spread, with firefighting modelled as costed
-resources acting on the grid, and a black-box optimizer that tunes reactive suppression
-policies on Monte Carlo ensembles.
+probabilities come from a physical rate of spread, calibrated and validated on two real
+California fires with Monte Carlo ensembles.
 
 * [GitHub](https://github.com/RicheyLi/APC_524_Final) | [Documentation](https://richeyli.github.io/APC_524_Final/)
 * Richey Li, Oscar Ansted, and Sunny Lin, Princeton University
@@ -11,12 +10,12 @@ policies on Monte Carlo ensembles.
 
 ## What it does
 
-* 30 m grid with static (fuel, terrain, land use, assets), weather, state and suppression layers.
+* 30 m grid with static (fuel, terrain, land use, assets), weather, state and control (fireline, retardant) layers.
 * Swappable spread rules behind one interface: constant rate, Alexandridis et al. (2008), Rothermel.
 * Cell-to-cell crossing times drawn from a gamma distribution with mean `d / R`, so the front moves at the physical rate of spread and results do not depend on the time step.
-* Suppression tactics (indirect/parallel lines, ground crews, aircraft) with dispatch delays, work rates, costs and line breaching.
-* Ensembles of seeded runs reported as burn-probability maps and cost distributions.
-* Optuna search over parameterized reactive policies; calibration against the 2024 Lake Fire (Santa Barbara County, CA) and a test on a second fire.
+* Roads, streams and constructed lines that hold or are breached depending on fire intensity and width (Wilson 1988).
+* Ensembles of seeded runs with perturbed inputs, reported as burn-probability maps and metrics with confidence intervals.
+* Optuna calibration of the rate-of-spread multiplier jointly on the 2024 Lake Fire (Santa Barbara County, CA) and the 2020 Silverado Fire (Orange County, CA), with a leave-one-out transfer test between them.
 
 See [docs/plan.md](docs/plan.md) for the model design, the milestones and the work packages.
 

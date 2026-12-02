@@ -1,8 +1,8 @@
 # wildfire-sim
 
 A cellular-automaton wildfire spread model with physically scaled ignition
-probabilities, modelled suppression resources, and black-box optimization of
-reactive suppression policies over Monte Carlo ensembles. APC 524 final project.
+probabilities, calibrated and validated on two real fires (the 2024 Lake Fire and
+the 2020 Silverado Fire) with Monte Carlo ensembles. APC 524 final project.
 
 - [Installation](installation.md)
 - [Usage](usage.md)
