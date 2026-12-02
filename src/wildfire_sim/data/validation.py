@@ -1,43 +1,25 @@
 """Observations of a validation fire: ignition, perimeters and satellite detections (WP 2.7).
 
-Calibration and validation (docs/plan.md section 7) compare simulated fires with what was
-observed. This module gets the observations of a region (``configs/regions.yaml``) and puts
-them on its grid:
+Gets a region's observations (``configs/regions.yaml``) and puts them on its grid for
+calibration and validation (docs/plan.md section 7):
 
-* **Ignition** (:func:`fetch_ignition`): time and point of origin from the incident record in
-  IRWIN, read through NIFC's WFIGS Incident Locations service: ``FireDiscoveryDateTime`` and
-  the record's point geometry (the point of origin); the initially reported position is kept
-  too.
-* **Final perimeter**: MTBS, as in WP 2.6 (:func:`wildfire_sim.data.cache.fetch_mtbs_perimeter`).
-* **Daily perimeters** (:func:`fetch_daily_perimeters`): the incident's mapped perimeters (mostly
-  from infrared flights) in NIFC's Operational Data Archive, which keeps every version of the
-  incident's "Wildfire Daily Fire Perimeter" with the time it became current
-  (``GDB_FROM_DATE``) and was replaced (``GDB_TO_DATE``). :meth:`FireObservations.observed_burn_mask`
-  with ``until`` takes every cell inside some approved perimeter posted by then: those had burned
-  (cells outside may have burned and not yet been mapped). It does not use only the version
-  current at ``until``, because the archive sometimes shows a shrunken version for a few hours
-  (the Lake Fire's 4,674-acre perimeter was replaced by a 1-acre placeholder on 6 July), and
-  burned ground stays burned.
-* **VIIRS detections** (:func:`fetch_viirs`): the 375 m active-fire product (VNP14IMG, VJ114IMG,
-  VJ214IMG; Schroeder et al. 2014) of Suomi NPP, NOAA-20 and NOAA-21. Its *fire mask* gives
-  every pixel of every overpass a class (``legend`` attribute of the files: 3 water, 4 cloud,
-  5 clear land, 7-9 fire of low, nominal and high confidence, 0-2 and 6 not usable), and the
-  matching geolocation product (VNP03IMG, VJ103IMG, VJ203IMG) the pixel positions and scan
-  times. Overpasses are found through NASA's CMR catalogue; the fire mask (about 2 MB) is
-  downloaded whole, the geolocation (about 145 MB) only in the rows that cover the region,
-  read by HTTP byte ranges. Both need a NASA Earthdata token (:data:`TOKEN_ENV`, or the file
-  :data:`TOKEN_FILE`), which is sent only to NASA's data servers and never stored.
+* **Ignition** (:func:`fetch_ignition`): discovery time and point of origin of the IRWIN
+  incident record, via NIFC's WFIGS Incident Locations service.
+* **Final perimeter**: MTBS (:func:`wildfire_sim.data.cache.fetch_mtbs_perimeter`).
+* **Daily perimeters** (:func:`fetch_daily_perimeters`): every archived version of the incident's
+  mapped perimeter from NIFC's Operational Data Archive, with the time it became current.
+  :meth:`FireObservations.observed_burn_mask` takes the union of all perimeters posted by
+  ``until``, since burned ground stays burned and the archive briefly shows shrunken versions.
+* **VIIRS detections** (:func:`fetch_viirs`): the 375 m active-fire fire mask (VNP14IMG, VJ114IMG,
+  VJ214IMG; Schroeder et al. 2014) and its geolocation (VNP03IMG, VJ103IMG, VJ203IMG), found
+  through NASA's CMR and read by HTTP byte ranges where large. A NASA Earthdata token
+  (:data:`TOKEN_ENV` or :data:`TOKEN_FILE`) is sent only to NASA's data servers and never stored.
 
-**Detections and their time interval** (:func:`first_detections`). A detection does not say when
-the fire arrived, only that it had arrived by the detecting overpass. Each overpass's classes
-are put on the grid (every cell takes the class of the nearest pixel within
-:data:`VIEW_RADIUS_M`, else "not viewed"). A grid cell holding the centre of a fire pixel that
-no earlier overpass saw burning is a first detection; its ``t_clear`` is the latest earlier
-overpass that saw the cell clear (water or clear land: no cloud, no fire), or the ignition
-time if none did or that pass came before the ignition. Cloud, glint, bowtie and unclassified
-views never count as clear, so a place detected after a cloudy pass keeps the clear view
-before it. Times are in seconds from the region's ``weather_start_utc`` (the scenario's
-``start_time_utc``, WP 1.14).
+**Detection intervals** (:func:`first_detections`). Each overpass's classes go on the grid (nearest
+pixel within :data:`VIEW_RADIUS_M`). A cell holding a fire pixel's centre that no earlier pass
+saw burning is a first detection at ``t_detect``; ``t_clear`` is the latest earlier pass that saw
+it clear (no cloud, no fire), else the ignition. Times are seconds from the region's
+``weather_start_utc``.
 
 References:
     Schroeder, W., Oliva, P., Giglio, L. & Csiszar, I. A. (2014). The New VIIRS 375 m active fire

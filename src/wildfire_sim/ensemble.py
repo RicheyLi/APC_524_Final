@@ -1,44 +1,28 @@
-"""Monte Carlo ensembles (WP 1.6): many seeded, perturbed runs of one scenario.
+"""Monte Carlo ensembles (WP 1.6, docs/plan.md section 6): many seeded, perturbed runs of one scenario.
 
-See docs/plan.md section 6. An ensemble of ``n`` runs of a :class:`ScenarioConfig` gives a
-burn-probability map, per-run arrival times and burned areas, and the statistics helpers
-:func:`running_mean`, :func:`mean_ci` and :func:`runs_for_precision` that decide how many runs
-are enough. Each run also reports whether and when it reached the edge of its grid
-(``EnsembleResult.reached_edge_s``, WP 1.11); such runs are lower bounds on their fires.
+Gives a burn-probability map, per-run arrival times, burned areas and edge times
+(``EnsembleResult.reached_edge_s``; such runs are lower bounds), and the statistics
+:func:`running_mean`, :func:`mean_ci` and :func:`runs_for_precision`.
 
-**Seeds.** ``children = SeedSequence(base_seed).spawn(n_runs)``; run ``i`` uses the integer seed
-``int(children[i].generate_state(1, dtype=np.uint64)[0] >> 1)`` (a 63-bit non-negative integer)
-and calls :func:`wildfire_sim.sim.run` with it. ``SeedSequence.spawn`` gives child ``i`` the spawn
-key ``(i,)`` whatever ``n_runs`` is, so run ``i`` depends only on ``(base_seed, i)``: not on
-``n_runs`` and not on the worker count. See :func:`derive_seeds`.
+**Seeds** (:func:`derive_seeds`): run ``i`` uses a 63-bit seed from child ``i`` of
+``SeedSequence(base_seed).spawn(n_runs)``, so it depends only on ``(base_seed, i)``, not on
+``n_runs`` or the worker count.
 
-**Perturbation draws.** :func:`wildfire_sim.sim.run` splits its seed into three streams,
-``SeedSequence(seed).spawn(3)`` = spread / perturbation / hook, and does not use the
-perturbation stream itself. The ensemble draws run ``i``'s input perturbation from
-``default_rng(SeedSequence(seed_i).spawn(3)[1])`` (:func:`perturbation_rng`), in this fixed order:
+**Perturbations** come from the perturbation stream that :func:`wildfire_sim.sim.run` leaves
+unused (``SeedSequence(seed).spawn(3)[1]``, :func:`perturbation_rng`), so link thresholds do not
+depend on them. In fixed order:
 
-1. ``z = rng.standard_normal(4)``, always all four, even when a sigma is 0, so switching one
-   perturbation on does not change the others' values;
-2. ``wind_speed_factor = exp(wind_speed_sigma_frac * z[0])`` (log-normal, median 1);
-3. ``wind_direction_offset_deg = wind_direction_sigma_deg * z[1]`` (normal, degrees);
-4. ``moisture_factor = exp(moisture_sigma_frac * z[2])`` (log-normal, median 1);
-5. ``ros_multiplier = exp(ros_multiplier_sigma_frac * z[3])`` (log-normal, median 1);
-6. only if ``ignition_jitter_cells = j > 0``: ``rng.integers(-j, j + 1, size=(n_cells, 2))``,
-   one ``(d_row, d_col)`` per ignition cell (:func:`jitter_ignition`).
+1. ``z = rng.standard_normal(4)``, always all four, so one sigma does not shift the others;
+2. ``wind_speed_factor = exp(wind_speed_sigma_frac * z[0])``;
+3. ``wind_direction_offset_deg = wind_direction_sigma_deg * z[1]``;
+4. ``moisture_factor = exp(moisture_sigma_frac * z[2])``;
+5. ``ros_multiplier = exp(ros_multiplier_sigma_frac * z[3])``;
+6. if ``ignition_jitter_cells = j > 0``, one ``(d_row, d_col)`` in ``[-j, j]`` per ignition cell.
 
-The spread stream is untouched, so the link thresholds of run ``i`` are the same whatever the
-perturbation settings are. With every sigma 0 and no jitter, run ``i`` is bit-for-bit
-``sim.run(config, seed=seed_i)``.
-
-**Applying them.** Wind speed is multiplied by the factor, the direction offset is added and
-wrapped into [0, 360), and the five fuel moistures (1 h, 10 h, 100 h, live herbaceous, live
-woody) are multiplied by the moisture factor, at every point of the weather series. With a
-per-cell wind field (``weather.wind_field``, WP 3.4) the same speed factor multiplies every
-cell's speed and the same offset is added to every cell's direction
-(:func:`perturbed_wind_field`), so the whole field moves together. The rate
-multiplier wraps the spread rule (:class:`ScaledRateRule`) and scales ``SpreadOutput.ros`` only;
-fireline intensity and flame length are left as the rule computed them (the multiplier stands
-for uncertainty in the rate, not in the fire's energy release).
+Factors and offsets apply to every weather point and every cell of a wind field
+(:func:`perturbed_wind_field`); the moisture factor to all five fuel moistures. The rate
+multiplier (:class:`ScaledRateRule`) scales ``ros`` only, not intensity. With every sigma 0 run
+``i`` is bit-for-bit ``sim.run(config, seed=seed_i)``.
 """
 
 from __future__ import annotations

@@ -1,63 +1,34 @@
-"""Calibration of a spread rule against an observed fire (WP 3.1, docs/plan.md section 7).
+"""Calibration of a spread rule against observed fires (WP 3.1, WP 3.5, docs/plan.md section 7).
 
-A few parameters of the spread rule are tuned so that unsuppressed runs reproduce the early
-growth of a real fire (fire A), before containment lines held:
+Tunes a few rule parameters so that unsuppressed runs reproduce a real fire's early growth:
+``ros_multiplier`` (FARSITE's adjustment factor, Finney 1998) and ``lb_scale``
+(``LB' = 1 + lb_scale (LB - 1)``) for ``"rothermel"``; ``ros_base`` (m/s) and ``c2`` (s/m) for
+``"alexandridis"``.
 
-* ``"rothermel"``: ``ros_multiplier``, the rate-of-spread adjustment factor (FARSITE's
-  adjustment factors, Finney 1998), and ``lb_scale``, which scales the elongation of the fire
-  ellipse, ``LB' = 1 + lb_scale (LB - 1)`` (:class:`~wildfire_sim.spread.rothermel.RothermelRule`);
-* ``"alexandridis"``: its base rate ``ros_base`` (m/s) and wind direction coefficient ``c2``
-  (s/m) (:class:`~wildfire_sim.spread.alexandridis.AlexandridisRule`).
-
-**Objective.** For a parameter set the scenario is run once per fixed seed over the
-early-growth window, from the ignition at ``t_0`` to the window end ``t_1``. Per seed,
+**Objective.** Per seed, over the window from the ignition ``t_0`` to ``t_1``,
 
 .. math::
 
     f = w_o\\,(1 - J) + w_a\\,\\frac{\\overline{\\varepsilon}}{t_1 - t_0}
 
-with ``J`` the Jaccard overlap of the simulated and the observed burned masks at ``t_1``
-(:func:`wildfire_sim.metrics.jaccard`) and ``eps`` the mean arrival-interval error of the
-detections in the window (:func:`wildfire_sim.metrics.arrival_interval_error`, the 375 m VIIRS
-footprint), divided by the window length so that both terms are dimensionless and lie in
-[0, 1]. The objective is ``f`` averaged over the seeds. The seeds are the same for every trial
-(common random numbers), so two parameter sets are compared on the same link thresholds.
+with ``J`` the Jaccard overlap of simulated and observed burned masks at ``t_1`` and ``eps`` the
+mean VIIRS arrival-interval error (:mod:`wildfire_sim.metrics`), averaged over seeds that are
+the same for every trial (common random numbers).
 
-**Edge rule.** A run that reaches the grid edge (``provenance["reached_edge_s"]`` set, WP 1.11)
-is a lower bound on its fire, so its score is meaningless: a trial in which any run reaches the
-edge is rejected, not scored (an Optuna trial in state ``PRUNED``). It can never be the best
-trial, and the number of rejected trials is reported. If every trial is rejected the study
-fails instead of writing parameters.
+**Edge rule.** A trial in which any run reaches the grid edge is rejected (Optuna ``PRUNED``),
+since its fire is only a lower bound; the study fails if every trial is rejected.
 
-**Search.** An Optuna study (multivariate TPE sampler, seeded, so a study reproduces; Akiba et
-al. 2019) over the bounds of
-``configs/calibration.yaml``; a parameter marked ``log`` (the rate multiplier) is sampled on a
-log scale. Afterwards the objective is evaluated on a grid around the optimum
-(:func:`objective_surface`), so it is visible whether the data identify the parameters or
-whether they trade off against each other (section 7).
+**Search.** A seeded multivariate TPE study (Optuna, Akiba et al. 2019) over the bounds of
+``configs/calibration.yaml``, ``log`` parameters on a log scale, then
+:func:`objective_surface` around the optimum to show whether the data identify the parameters.
 
-**Targets.** :func:`observed_target` builds the observed burned mask (the daily perimeters
-posted by the window end) and the VIIRS detections of a built region. :func:`synthetic_target`
-builds a synthetic "observed" fire from a run with known parameters, with detections sampled
-from its arrival times at synthetic overpass times by the rule of
-:mod:`wildfire_sim.data.validation`; recovering those parameters is the test of the method
-(WP 3.1 acceptance).
+**Targets.** :func:`observed_target` (daily perimeters and VIIRS detections of a built region)
+or :func:`synthetic_target` (a run with known parameters, for the recovery test).
+:func:`run_joint_study` fits one parameter set to several fires (mean of their objectives;
+leave-one-out is a study of one fire); parameters under ``fixed`` are held at their cited value.
 
-**Several fires (WP 3.5).** :func:`run_joint_study` fits one set of spread parameters shared
-by several fires; each fire keeps only its data-derived inputs (grid, weather, ignition,
-window). The objective of a parameter set is the mean over the fires of each fire's objective
-above, and a trial in which a run of any fire reaches the edge is rejected. Fitting on one fire
-and testing on the other (leave one out) is a joint study of one fire; the record names the
-fires it was fitted on (:attr:`CalibratedParams.fitted_on`). Parameters listed under ``fixed``
-in the settings are held at their cited value instead of searched, and applied with the fitted
-ones. A fire without daily perimeters can be scored against its final perimeter by opt-in
-(:func:`observed_target`), and the wind input of real fires is one of :data:`WIND_MODES`, the
-same for every fire of a study.
-
-Settings, weights and bounds are read from ``configs/calibration.yaml``
-(:func:`load_calibration_settings`); the result is written to ``configs/calibrated.yaml``
-(:func:`write_calibrated`, :func:`load_calibrated`). ``optuna`` is an optional extra
-(``uv sync --extra opt``), imported only by :func:`run_study`.
+Results go to ``configs/calibrated.yaml`` (:func:`write_calibrated`, :func:`load_calibrated`).
+``optuna`` is optional (``uv sync --extra opt``) and imported only by :func:`run_study`.
 
 References:
     Finney, M. A. (1998). FARSITE: Fire Area Simulator - model development and evaluation.

@@ -1,28 +1,22 @@
 """Elliptical fire shape: midflame wind, wind-slope vector combination and directional rates.
 
-A fire spreading from a point under uniform conditions grows as an ellipse with the ignition
-point at its rear focus (Anderson 1983). Given the head rate of spread, its direction and the
-length-to-breadth ratio ``LB``, the rate at an angle ``theta`` from the head is
+A point fire under uniform conditions grows as an ellipse with the ignition at its rear focus
+(Anderson 1983; docs/plan.md section 2.2). At angle ``theta`` from the head,
 
 .. math::
 
     e = \\frac{\\sqrt{LB^2 - 1}}{LB}, \\qquad R(\\theta) = R_{head} \\frac{1 - e}{1 - e \\cos\\theta}
 
-so the back spreads at ``R_head (1 - e) / (1 + e)`` (docs/plan.md section 2.2).
+The steps of the ``"rothermel"`` rule between fuel physics and stencil, on plain arrays:
 
-This module holds the pieces the ``"rothermel"`` rule (:mod:`wildfire_sim.spread.rothermel`)
-needs between the fuel physics and the stencil, as functions of plain arrays:
+1. :func:`twenty_foot_wind`, :func:`wind_adjustment_factor`: 10 m wind to 20-ft (Turner and
+   Lawson 1978) to midflame (Albini and Baughman 1979; Andrews 2012);
+2. :func:`combine_wind_and_slope`: wind and slope factors added as vectors (Rothermel 1972;
+   Albini 1976), giving the spread direction and ``phi_e``;
+3. :func:`length_to_breadth`, :func:`directional_rates`: the ellipse from the effective wind
+   (Anderson 1983, as in BehavePlus), capped at ``lb_max``.
 
-1. :func:`twenty_foot_wind` and :func:`wind_adjustment_factor`: the 10 m wind of the weather
-   sources reduced to the 20-ft wind (Turner and Lawson 1978) and then to midflame height
-   (Albini and Baughman 1979; Andrews 2012).
-2. :func:`combine_wind_and_slope`: the wind and slope factors added as vectors, giving the
-   direction of maximum spread and the combined factor ``phi_e`` (Rothermel 1972; Albini 1976).
-3. :func:`length_to_breadth` and :func:`directional_rates`: the ellipse from the effective
-   midflame wind (Anderson 1983, the form BehavePlus uses), capped at ``lb_max``.
-
-Bearings are degrees clockwise from north; a bearing ``b`` points east by ``sin b`` and north
-by ``cos b``.
+Bearings are degrees clockwise from north (east ``sin b``, north ``cos b``).
 
 References:
     Albini, F. A. & Baughman, R. G. (1979). Estimating windspeeds for predicting wildland fire
@@ -227,12 +221,9 @@ def directional_rates(
 
 # ----------------------------------------------------------------------------- lattice-fitted rates (WP 2.1d)
 #
-# Without kernel noise the burn of a fire with directional rates r_k is T times the convex hull
-# of the points r_k u_k (u_k the unit vector of stencil direction k), a polygon (docs/
-# lattice_study.md section 2). Rates sampled from the ellipse put its vertices on the ellipse,
-# so the polygon lies inside it and is short between stencil directions. Fitted rates move the
-# vertices along their rays to minimize the largest relative radial error between the polygon
-# and the ellipse, measured from the ignition point (the rear focus).
+# Without kernel noise a burn is T times the convex hull of the points r_k u_k (docs/
+# lattice_study.md section 2), which lies inside the ellipse when r_k is sampled from it. Fitted
+# rates move each vertex along its ray to minimize the largest relative radial error.
 
 
 def polygon_radius(rates: FloatArray, bearings_deg: FloatArray, theta_deg: FloatArray) -> FloatArray:

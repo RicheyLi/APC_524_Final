@@ -1,33 +1,20 @@
 """Elevation, slope and aspect for a grid (docs/plan.md section 3, WP 2.3).
 
-Elevation comes from the USGS 3D Elevation Program (3DEP) through ``py3dep``: its 10 m DEM, the
-finest that covers the whole conterminous US, is fetched for the bounding box in EPSG:5070
-(CONUS Albers equal-area, the projection LANDFIRE uses), cached, and resampled bilinearly onto
-the 30 m LANDFIRE grid (:func:`reproject_to`). Slope and aspect are then computed on that grid
-(:func:`slope_aspect`), so they describe the terrain at the scale the fire model sees.
-
-**Slope and aspect.** With ``z`` the elevation (m) on a north-up grid, ``np.gradient`` gives the
-change per row and per column; with cell sizes ``dx`` (east) and ``dy`` (north) in metres,
+The USGS 3DEP 10 m DEM is fetched through ``py3dep`` in EPSG:5070 (as LANDFIRE), cached, and
+resampled bilinearly onto the 30 m grid (:func:`reproject_to`). :func:`slope_aspect` then uses
+``np.gradient`` (exact for a plane), with rows increasing southward:
 
 .. math::
 
     \\frac{\\partial z}{\\partial x} = \\frac{1}{dx}\\frac{\\partial z}{\\partial c}, \\qquad
     \\frac{\\partial z}{\\partial y} = -\\frac{1}{dy}\\frac{\\partial z}{\\partial r}
 
-(rows increase southward). Slope is ``|grad z|`` (rise over run, ``Grid.slope``) and aspect is
-the bearing of ``-grad z``, the downhill direction, in degrees clockwise from north
-(``Grid.aspect``; 0 on flat cells). ``np.gradient`` uses central differences inside and
-one-sided differences on the edge, so a plane is recovered exactly everywhere. In EPSG:5070 the
-grid's metres are true lengths to within the equal-area projection's scale error (under about
-1 % across the conterminous US), which is the error of slope too.
+Slope is ``|grad z|`` (rise over run) and aspect the bearing of ``-grad z`` (downhill, degrees
+clockwise from north, 0 when flat). The equal-area projection's scale error, under about 1 %,
+bounds the slope error. :func:`grid_metadata` gives ``Grid.metadata``'s ``crs`` (WKT),
+``transform`` (``a b c d e f``, rasterio order) and ``centroid_lon``/``centroid_lat`` (WGS84).
 
-**Grid metadata.** :func:`grid_metadata` gives the strings ``Grid.metadata`` carries for a real
-grid: ``crs`` (WKT), ``transform`` (the six affine coefficients ``a b c d e f`` of the
-north-up transform, rasterio order), ``centroid_lon`` and ``centroid_lat`` (degrees, WGS84, the
-centre of the grid).
-
-The download needs the ``geo`` extra (``py3dep``, ``rasterio``); :func:`slope_aspect` needs only
-NumPy.
+The download needs the ``geo`` extra; :func:`slope_aspect` needs only NumPy.
 
 References:
     U.S. Geological Survey, 3D Elevation Program, https://www.usgs.gov/3d-elevation-program.

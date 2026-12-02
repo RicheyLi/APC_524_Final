@@ -1,36 +1,22 @@
 """Rothermel (1972) surface fire spread with the Albini (1976) revisions, vectorized over a grid.
 
-This module computes the head-fire behaviour of a surface fuel bed: rate of spread, reaction
-intensity, heat per unit area, residence time, Byram fireline intensity and flame length
-(WP 2.1a), and registers :class:`RothermelRule` as the ``"rothermel"`` spread rule (WP 2.1b),
-which turns the head rate into directional rates on the stencil with the helpers of
-:mod:`wildfire_sim.spread.ellipse` (the 10 m to midflame wind reduction, the vector combination
-of wind and slope, the fire ellipse).
-
-The model, in Rothermel's own units (lb, ft, min, Btu), for a fuel bed with dead (1-h, 10-h,
-100-h, cured herbaceous) and live (herbaceous, woody) particle classes:
+Computes a surface fuel bed's head-fire rate of spread, reaction intensity, heat per unit area,
+residence time, Byram intensity and flame length (WP 2.1a), and registers :class:`RothermelRule`
+as the ``"rothermel"`` rule (WP 2.1b), which spreads the head rate over the stencil with
+:mod:`wildfire_sim.spread.ellipse`. In Rothermel's units (lb, ft, min, Btu), for dead (1-h,
+10-h, 100-h, cured herbaceous) and live (herbaceous, woody) classes:
 
 .. math::
 
-    R = \\frac{I_R\\, \\xi\\, (1 + \\phi_w + \\phi_s)}{\\rho_b\\, \\varepsilon\\, Q_{ig}}
+    R = \\frac{I_R\\, \\xi\\, (1 + \\phi_w + \\phi_s)}{\\rho_b\\, \\varepsilon\\, Q_{ig}},
+    \\qquad I_R = \\Gamma' \\sum_c w_{n,c}\\, h_c\\, \\eta_{M,c}\\, \\eta_{s,c}
 
-* :math:`I_R = \\Gamma' \\sum_c w_{n,c}\\, h_c\\, \\eta_{M,c}\\, \\eta_{s,c}` is the reaction
-  intensity, summed over the dead and live categories ``c``;
-* :math:`\\xi` is the propagating flux ratio, :math:`\\phi_w` and :math:`\\phi_s` the wind and slope
-  factors, and :math:`\\rho_b \\varepsilon Q_{ig}` the heat sink.
-
-Every equation below follows Andrews (2018), who documents the model as BehavePlus implements
-it, with the original papers cited in each function. The Albini (1976) revisions used are: the
-optimum-reaction-velocity exponent ``A = 133 sigma^-0.7913``, net fuel load weighted by size
-class rather than by surface area alone, and the live fuel moisture of extinction. For the
-dynamic fuel models of Scott & Burgan (2005), part of the live herbaceous load is transferred
-to a dead herbaceous class before anything else is computed (:func:`herbaceous_cured_fraction`).
-
-The wind speed limit of Rothermel (1972), ``U <= 0.9 I_R`` (ft/min, with ``I_R`` in
-Btu/ft^2/min), is optional (``wind_limit_on``) and off by default. Andrews et al. (2013) found it
-too restrictive; the BehavePlus engine (the ``behave`` library) applies it by default, so the
-comparisons with BehavePlus switch it on. Whether the spread rule applies it is an open decision
-for WP 2.1b (docs/plan.md section 13).
+Equations follow Andrews (2018), BehavePlus's documentation, with the original papers cited per
+function. Albini's revisions: ``A = 133 sigma^-0.7913``, net load weighted by size class, and
+the live moisture of extinction. Dynamic Scott & Burgan (2005) models first move cured live
+herbaceous load to dead (:func:`herbaceous_cured_fraction`). Rothermel's wind limit
+``U <= 0.9 I_R`` is optional (``wind_limit_on``) and off in ``configs/rothermel.yaml``, an open
+decision: Andrews et al. (2013) found it too restrictive, while BehavePlus applies it.
 
 Fuel parameters are read from ``configs/fuel_models.csv`` (:func:`load_fuel_models`).
 
@@ -91,8 +77,6 @@ BTU_PER_FT2_TO_KJ_PER_M2 = BTU / FT**2
 BTU_PER_FT2_MIN_TO_KW_PER_M2 = BTU_PER_FT2_TO_KJ_PER_M2 / 60.0
 
 _DEAD, _LIVE = 0, 1
-_N_DEAD = 4  # 1-h, 10-h, 100-h, cured (dead) herbaceous
-_N_LIVE = 2  # live herbaceous, live woody
 
 
 # ----------------------------------------------------------------------------- fuel models
@@ -955,28 +939,19 @@ class RothermelRule:
     3. Wind and slope added as vectors (toward ``weather.wind_to_bearing`` and up the slope,
        ``aspect + 180``): the head bearing and ``phi_e``; the head rate ``R_0 (1 + phi_e)``,
        with Rothermel's wind limit if ``apply_wind_limit``.
-    4. The calibration factors of WP 3.1 (both 1 by default, which leaves every output as it
-       was): the head rate times ``ros_multiplier``, with Byram's intensity ``I = H_A R`` and the
-       flame length following from the adjusted rate (heat per unit area unchanged), as
-       FARSITE's rate-of-spread adjustment factors do (Finney 1998).
-    5. The ellipse: ``LB`` from the effective wind, its elongation scaled to
-       ``1 + lb_scale (LB - 1)``, then capped at ``lb_max`` and at the lattice cap of the stencil
-       (WP 2.1d), which keeps the head rate and draws the fire rounder.
+    4. The head rate times ``ros_multiplier`` (WP 3.1, default 1), as FARSITE's adjustment
+       factors (Finney 1998); intensity ``I = H_A R`` and flame length follow the adjusted rate.
+    5. The ellipse: ``LB`` from the effective wind, scaled to ``1 + lb_scale (LB - 1)``, capped
+       at ``lb_max`` and at the stencil's lattice cap (WP 2.1d; the head rate is kept).
     6. Directional rates: ``R_head (1 - e) / (1 - e cos(b_k - head))`` sampled from the
        ellipse, times the lattice-fitted multipliers if ``lattice_rates`` is ``"fitted"``
        (:class:`~wildfire_sim.spread.ellipse.LatticeFitTable`; 1 for a round fire).
     7. Rates, head intensity and flame length times ``(1 - retardant)``.
 
-    ``ros_multiplier`` differs from :class:`wildfire_sim.ensemble.ScaledRateRule`, the
-    ensemble's random rate factor, which scales the directional rates only and leaves the head
-    intensity as it was. Here the fire really spreads faster, so it is also more intense.
-
-    After each :meth:`rate_of_spread` the rule keeps :attr:`lb_capped`, the ``(H, W)`` cells
-    whose ratio the lattice cap reduced; the simulator reads it to count the cell-hours the cap
-    applied to burning cells (``provenance["lb_capped_cell_hours"]``).
-
-    The fuel models come from ``configs/fuel_models.csv``; a cell whose fuel model is not in it
-    (non-burnable 91-99, or 0) does not spread, like a cell whose land use cannot burn.
+    Unlike the ensemble's :class:`wildfire_sim.ensemble.ScaledRateRule`, ``ros_multiplier``
+    also raises the intensity. After each :meth:`rate_of_spread`, :attr:`lb_capped` marks the
+    ``(H, W)`` cells the lattice cap reduced (``provenance["lb_capped_cell_hours"]``). Cells whose
+    fuel model is not in ``configs/fuel_models.csv`` (0, 91-99) do not spread.
 
     Args:
         params_path: Rule parameters; default ``configs_dir() / "rothermel.yaml"``.

@@ -1,34 +1,20 @@
 """Validate the calibrated model on fire A and, without retuning, on fire B (WP 3.3).
 
-Runs an ensemble of unsuppressed runs of a fire from its recorded ignition to the end of a
-comparison window and scores it against the observations (method: :mod:`wildfire_sim.evaluation`,
-docs/validation.md; settings: ``configs/validation.yaml``). The parameters are those of a
-calibrated file (``configs/calibrated.yaml`` by default); nothing is tuned here, and fire B is
-run with fire A's parameters unchanged. Needs a built region and its observations
-(``scripts/download_data.py <region> --observations``); with those cached it needs no network.
+Runs an ensemble of unsuppressed runs from a fire's recorded ignition to the end of a comparison
+window and scores it against the observations (:mod:`wildfire_sim.evaluation`,
+docs/validation.md, ``configs/validation.yaml``). Parameters come from a calibrated file
+(default ``configs/calibrated.yaml``) and are never tuned here. Needs a built region and its
+observations (``scripts/download_data.py <region> --observations``); then it runs offline.
 
-Writes, under ``--out`` (default ``docs/img/validation/``), with the prefix ``<region>_<rule>``
-(``synthetic_<scenario>_<rule>`` for ``--synthetic``):
+Writes ``<region>_<rule>`` (or ``synthetic_<scenario>_<rule>``) files under ``--out`` (default
+``docs/img/validation/``): ``_summary.json`` (parameters with SHA-256, metrics, edge runs,
+provenance), ``_metrics.csv``, ``_runs.csv``, ``_detections.csv``, ``_convergence.csv``,
+``_maps.npz``, ``_surface.csv`` and four figures.
 
-* ``_summary.json``: target, parameters (status, file and its SHA-256), ensemble, the runs that
-  reached the grid edge, the metrics and the provenance (git commit, package version, command);
-* ``_metrics.csv``: the metrics table with intervals;
-* ``_runs.csv``: every run's seed, perturbation, edge time and scores;
-* ``_detections.csv``: per VIIRS detection, its interval and the simulated arrival across runs;
-* ``_convergence.csv``: the running mean of the burned area with its interval;
-* ``_maps.npz``: burn probability, consensus and observed masks;
-* ``_surface.csv``: the objective surface of the calibration (not for a placeholder);
-* figures ``_burn_probability.png``, ``_arrival.png``, ``_convergence.png``, ``_surface.png``.
-
-The wind input (``--wind field|centroid|ignition``, :data:`wildfire_sim.calibration.WIND_MODES`)
-defaults to the one the parameters were calibrated with. A test fire (role B) is refused
-parameters fitted on it unless ``--in-sample`` is given (a joint fit), and the summary says
-whether the run is in-sample or a transfer; ``--tag`` keeps the outputs of several parameter
-files apart.
-
-Every output says whether the parameters were ``calibrated``, ``placeholder`` or ``synthetic``;
-anything but ``calibrated`` is printed as a warning and stamped on every figure. The exit code is
-1 if the region is not built, the parameters do not fit, or every run reached the grid edge.
+``--wind`` defaults to the parameters' calibration wind. A test fire (role B) refuses parameters
+fitted on it unless ``--in-sample``; ``--tag`` separates outputs of several parameter files. A
+status other than ``calibrated`` is warned about and stamped on every figure. Exit code 1 if
+the region is not built, the parameters do not fit, or every run reached the grid edge.
 
 Modes::
 

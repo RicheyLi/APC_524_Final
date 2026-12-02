@@ -1,44 +1,21 @@
 """Validation of the calibrated model against an observed fire (WP 3.3, docs/plan.md section 7).
 
-The model is calibrated on fire A (WP 3.1) and run, without retuning, on fire B. A validation
-of one fire is an ensemble of unsuppressed runs from the recorded ignition to the end of a
-comparison window, scored against what was observed (:class:`Observed`):
+A validation is an ensemble of unsuppressed runs from the recorded ignition to the end of a
+comparison window, scored against the observations (:class:`Observed`):
 
-* **Ensemble** (docs/plan.md section 6). Run ``i`` uses the seed
-  ``derive_seeds(base_seed, n)[i]``: its link thresholds come from that seed and its input
-  perturbation (wind speed and direction, fuel moisture, a rate multiplier) from the seed's
-  perturbation stream, drawn and applied exactly as :func:`wildfire_sim.ensemble.run_ensemble`
-  does (the member here is bit-for-bit the ensemble's; tested). The ignition is not perturbed.
-  The members are run here, not through ``run_ensemble``, because validation also needs each
-  run's cell-hours under the lattice cap and its breaches, which ``EnsembleResult`` does not
-  keep, and because it needs no ``(n, H, W)`` stack of arrival times: each run is scored as it
-  arrives and only its scores are kept.
-* **Edge rule** (section 2). A run that reaches the grid edge is a lower bound on its fire. It
-  is counted and listed, and left out of every metric; burned area is also given over all runs,
-  labelled as a lower bound. Milestone M2 requires that no reported run reaches the edge.
-* **Metrics** (section 7, all from :mod:`wildfire_sim.metrics`), over the runs that stayed
-  inside the grid:
+* **Ensemble** (section 6): run ``i`` is bit-for-bit member ``i`` of
+  :func:`wildfire_sim.ensemble.run_ensemble` (seed and perturbation; the ignition is not
+  perturbed), but each run is scored as it finishes, so no ``(n, H, W)`` stack is kept.
+* **Edge rule** (section 2): runs reaching the grid edge are lower bounds; they are listed and
+  left out of every metric (milestone M2 requires none).
+* **Metrics** (:mod:`wildfire_sim.metrics`): Jaccard and Sorensen overlap of the consensus mask
+  and of each run with the burned mask at the window end and, separately, with the final MTBS
+  perimeter, which includes suppression the runs lack; VIIRS arrival-interval errors; simulated
+  over observed area per daily perimeter; burned area with a Student-t interval and the runs
+  needed for a stated precision; lattice-capped cell-hours (WP 2.1d) and breaches.
 
-  - Jaccard and Sorensen overlap of the consensus mask (cells burned in at least
-    ``threshold`` of the runs) with the observed burned mask at the window end (the daily
-    perimeters posted by then), and the mean of each run's overlap with a percentile
-    bootstrap interval across runs;
-  - the same against the final (MTBS) perimeter, reported separately because a real fire's
-    final perimeter includes suppression, which the runs do not have (the suppression
-    confound);
-  - per VIIRS detection in the window, the arrival-interval error
-    (:func:`~wildfire_sim.metrics.arrival_interval_error`); per run the fraction of detections
-    inside their interval and the median and mean error, each averaged over runs with an
-    interval;
-  - per day with an observed daily perimeter, the simulated over observed burned area;
-  - the burned area (Student-t interval, :func:`~wildfire_sim.ensemble.mean_ci`) and the number
-    of runs that would bring its interval under a stated fraction of the mean
-    (:func:`~wildfire_sim.ensemble.runs_for_precision`);
-  - the burning cell-hours under the lattice cap (``lb_capped_cell_hours``, WP 2.1d) and the
-    breaks breached.
-
-The settings are read from ``configs/validation.yaml`` (:func:`load_validation_settings`).
-``scripts/validate.py`` runs a validation and writes its tables and figures.
+Settings are in ``configs/validation.yaml`` (:func:`load_validation_settings`);
+``scripts/validate.py`` writes the tables and figures.
 
 References:
     Efron, B. & Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman & Hall,

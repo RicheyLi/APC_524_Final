@@ -1,46 +1,26 @@
 """Cached study regions: one command from a fire's name to a grid and its weather (WP 2.6).
 
-A region (``configs/regions.yaml``) is one validation fire. :func:`build_region` assembles it:
+:func:`build_region` assembles a region of ``configs/regions.yaml`` (one validation fire):
 
-1. **Perimeter.** The fire's final perimeter from MTBS (Monitoring Trends in Burn Severity), read
-   from the USFS map service and cached (:func:`fetch_mtbs_perimeter`).
-2. **Grid extent.** Every input is downloaded for the perimeter's bounding box (planned in
-   EPSG:5070) plus ``buffer_m`` (at least 3 km) and a 1 km margin. The grid is the LANDFIRE
-   raster's own 30 m lattice cut to the perimeter's bounding box plus ``buffer_m`` and one cell
-   on every side, so the grid size follows the fire (docs/plan.md section 2).
-3. **Fuels** (WP 2.2). LANDFIRE FBFM40 and canopy layers of the region's version, which must
-   predate the fire. The Product Service delivers them in an Albers projection centred on the
-   request (central meridian at the box centre), so grid north is true north to a fraction of
-   a degree across the region. That matters: wind bearings and aspect are measured against grid
-   north, and the simulator takes it to be true north. In EPSG:5070 (central meridian 96 W) grid
-   north is rotated about 14.5 deg at 120 W, so :func:`grid_rotation_deg` is checked and a grid
-   rotated more than :data:`MAX_GRID_ROTATION_DEG` is refused. ``grid_codes`` gives fuel model
-   and land use; canopy cover goes into
-   ``Grid.canopy_cover`` as a fraction. Canopy height, base height and bulk density have no
-   ``Grid`` layer yet (section 13) and are written to ``canopy.npz`` in metres, metres and
-   kg/m^3. LANDFIRE stores canopy cover in percent, height and base height in metres x 10 and
-   bulk density in kg/m^3 x 100, with -9999 for no data (read 0: no canopy).
-4. **Terrain** (WP 2.3). The 3DEP DEM resampled onto the grid; slope, aspect, CRS, transform and
-   centroid.
-5. **Roads, water, buildings** (WP 2.5). OpenStreetMap features with the barrier rule; break
-   widths; asset value from buildings.
-6. **Weather** (WP 2.4). Hourly gridMET at the grid centroid from ``weather_start_utc`` for
-   ``weather_days``, with live moisture from the measured samples near the centroid
-   (``configs/live_fuel_moisture.yaml``) where there are any.
-7. **Wind field** (WP 3.4, regions with ``weather_source: hrrr``). The hourly HRRR 10 m wind on
-   the native 3 km nodes around the grid and each cell's position among them
-   (:func:`wildfire_sim.data.hrrr.fetch_hrrr_wind_field`), written as ``wind_field.npz``
-   (:mod:`wildfire_sim.wind_field`) with the same hours as ``weather.yaml``. For a region built
-   before WP 3.4, :func:`build_wind_field` adds it without rebuilding anything else.
+1. **Perimeter**: the final MTBS perimeter (:func:`fetch_mtbs_perimeter`).
+2. **Extent**: the LANDFIRE 30 m lattice cut to the perimeter's bounding box plus ``buffer_m``,
+   so the grid follows the fire (docs/plan.md section 2); inputs are downloaded with a 1 km
+   margin.
+3. **Fuels** (WP 2.2): LANDFIRE FBFM40 and canopy layers. The simulator takes grid north as true
+   north, so a grid rotated more than :data:`MAX_GRID_ROTATION_DEG` is refused
+   (:func:`grid_rotation_deg`). Canopy cover becomes a fraction; height, base height (m) and bulk
+   density (kg/m^3) go to ``canopy.npz``, LANDFIRE's scaling and -9999 (no canopy) undone.
+4. **Terrain** (WP 2.3): the 3DEP DEM on the grid; slope and aspect.
+5. **Roads, water, buildings** (WP 2.5): OpenStreetMap with the barrier rule and break widths.
+6. **Weather** (WP 2.4): hourly weather at the centroid, live moisture from nearby samples.
+7. **Wind field** (WP 3.4, ``weather_source: hrrr``): the HRRR 10 m wind on its 3 km nodes,
+   ``wind_field.npz``; :func:`build_wind_field` adds it to an older region.
 
-The region directory ``data/cache/<region>/`` then holds ``grid.npz``, ``canopy.npz``,
-``weather.yaml``, ``perimeter.geojson``, ``wind_field.npz`` (HRRR regions) and ``manifest.json``
-(sources, versions, dates, the manifests of every download, the SHA-256 of each file). Every
-download is cached by its own module, so building again reads the caches and reproduces the same files byte for byte
-(:func:`verify_region`). A 5 km x 5 km crop centred on the MTBS point of origin is written to
-``tests/fixtures/`` for offline tests.
-
-Everything here except the region table needs the ``geo`` extra (``uv sync --extra geo``).
+``data/cache/<region>/`` holds ``grid.npz``, ``canopy.npz``, ``weather.yaml``,
+``perimeter.geojson``, ``wind_field.npz`` and ``manifest.json`` (sources and SHA-256 of every
+file). Downloads are cached, so a rebuild reproduces every file byte for byte
+(:func:`verify_region`). A 5 km crop at the point of origin goes to ``tests/fixtures/``.
+Everything but the region table needs the ``geo`` extra.
 """
 
 from __future__ import annotations

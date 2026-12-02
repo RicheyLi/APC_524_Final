@@ -1,49 +1,30 @@
 """LANDFIRE fuel and canopy layers for a bounding box (docs/plan.md section 3, WP 2.2).
 
-LANDFIRE maps the Scott & Burgan (2005) fuel models and canopy structure of the US at 30 m.
-This module gets five of its layers for a lat/lon bounding box and a **named version**:
+Gets five 30 m layers of a **named version** for a lat/lon bounding box:
 
-=========  ==========================================  ==============
-Product    Layer                                       LFPS name
-=========  ==========================================  ==============
+=========  ==============================================  ==================
+Product    Layer                                           LFPS name
+=========  ==============================================  ==================
 FBFM40     40 Scott and Burgan fire behaviour fuel models  ``LF2024_FBFM40``
-CC         Forest canopy cover                         ``LF2024_CC``
-CH         Forest canopy height                        ``LF2024_CH``
-CBH        Forest canopy base height                   ``LF2024_CBH``
-CBD        Forest canopy bulk density                  ``LF2024_CBD``
-=========  ==========================================  ==============
+CC         Forest canopy cover                             ``LF2024_CC``
+CH         Forest canopy height                            ``LF2024_CH``
+CBH        Forest canopy base height                       ``LF2024_CBH``
+CBD        Forest canopy bulk density                      ``LF2024_CBD``
+=========  ==============================================  ==================
 
-**The version must predate the fire.** A version's fuels reflect the disturbances through the
-last year of its annual disturbance window (``configs/landfire_versions.yaml``, from the
-LANDFIRE version comparison table), so :func:`check_version` refuses a version whose window
-reaches the fire's year: its fuels may already show the fire's scar.
+**The version must predate the fire**: :func:`check_version` refuses a version whose
+disturbance window (``configs/landfire_versions.yaml``) reaches the fire's year.
 
-**Two ways to get the data.**
+**Sources.** :func:`fetch_landfire` submits, polls and downloads a job from the LANDFIRE Product
+Service (LFPS, LF2016 onwards) with the undocumented calls its web page makes (checked
+2026-11-14); the required email comes from :data:`EMAIL_ENV` and is never cached.
+:func:`ingest_archived` clips user-downloaded GeoTIFFs of an archived version (needs
+``rasterio``). Both write ``data/cache/<key>/`` with a SHA-256 manifest, ``<key>`` hashing the
+bounding box, version and products.
 
-* :func:`fetch_landfire` uses the LANDFIRE Product Service (LFPS, https://lfps.usgs.gov), which
-  serves only the current versions (LF2016 and later). A job is submitted with ``POST
-  /api/job/submit`` (a JSON body with ``Layer_List``, ``Area_of_Interest`` as ``"W S E N"`` in
-  WGS84 degrees, optional ``Output_Projection`` and ``Resample_Resolution``, and a required
-  ``Email``), polled with ``GET /api/job/status/?JobId=...`` until it reports an
-  ``outputFile`` URL, and that file (a zip) is downloaded. These are the calls the LFPS web
-  page itself makes (checked 2026-11-14); the service publishes no API reference, so the client
-  keeps them in one place. The email address is read from the environment variable
-  :data:`EMAIL_ENV` and is never written to the cache.
-* :func:`ingest_archived` takes GeoTIFFs the user downloaded from an archived version (for
-  example LF2014 from the LANDFIRE help desk, the newest version before a 2016 fire), clips them to the
-  bounding box and writes the same cache layout. It needs ``rasterio`` (``uv sync --extra geo``).
-
-Either way the layers land in ``data/cache/<key>/`` with a ``manifest.json`` recording the
-source, version, bounding box, access time, the file and band of each product, and a SHA-256
-per file. ``<key>`` hashes the bounding box, version and products, so a second request for the
-same data reads the cache.
-
-**Codes.** :func:`grid_codes` turns FBFM40 values into ``Grid.fuel_model`` and
-``Grid.land_use``: the burnable models (101-204) are kept; urban (91, NB1) becomes an urban
-cell with the surrogate fuel model of ``configs/urban.yaml`` (WP 1.13), without which it could
-not burn; open water (98, NB8) becomes water; snow and ice (92, NB2), agricultural land kept
-non-burnable (93, NB3) and bare ground (99, NB9) get no fuel (Scott & Burgan 2005). Converting
-the canopy layers to ``Grid`` units and assembling the grid is WP 2.6.
+**Codes.** :func:`grid_codes` maps FBFM40 to ``Grid.fuel_model`` and ``Grid.land_use``: burnable
+models (101-204) are kept; urban (91) gets the surrogate fuel of ``configs/urban.yaml``; water
+(98) becomes water; snow (92), agriculture (93) and bare ground (99) get no fuel.
 
 References:
     Scott, J. H. & Burgan, R. E. (2005). Standard fire behavior fuel models. USDA For. Serv. Gen.
@@ -88,8 +69,6 @@ DEFAULT_CACHE = Path("data") / "cache"
 
 URBAN_CODE = 91  # NB1, urban/developed
 WATER_CODE = 98  # NB8, open water
-NO_FUEL_CODES = (92, 93, 99)  # NB2 snow/ice, NB3 agricultural (non-burnable), NB9 bare ground
-"""FBFM40 non-burnable codes (Scott & Burgan 2005) other than urban and water: no fuel."""
 
 
 def optional_import(module: str) -> Any:

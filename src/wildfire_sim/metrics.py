@@ -1,25 +1,17 @@
-"""Scores for comparing simulated and observed fires (WP 2.8).
+"""Scores for comparing simulated and observed fires (WP 2.8, docs/plan.md section 7).
 
-The validation metrics of docs/plan.md section 7:
-
-* **Burned area and overlap.** :func:`burned_area_ha`; :func:`jaccard` (intersection over
-  union) and :func:`sorensen` (``2|A and B| / (|A| + |B|)``) between a simulated and an observed
-  burned mask; for an ensemble the simulated mask is :func:`consensus_mask`, the cells burned in
-  at least half the runs (section 7); :func:`area_ratio`, simulated over observed area.
-* **Arrival-time error against an interval** (:func:`arrival_interval_error`). A VIIRS detection
-  says the fire arrived after ``t_clear`` and by ``t_detect`` (WP 2.7). The simulated arrival
-  of a detection is the earliest arrival among the cells of its footprint (a 375 m pixel covers
-  about 12 x 12 cells of 30 m). The error is 0 when it falls in ``(t_clear, t_detect]`` and the
-  distance to the nearer end otherwise. If no cell of the footprint burned by the end of the
-  comparison window, the arrival is only known to be later than the window end, and the error
-  is the smallest one consistent with that: ``max(0, window_end - t_detect)``. Scoring the
-  detection time as the arrival would bias a calibrated spread rate low (section 7).
-* **Losses.** :func:`asset_loss`, the asset value of every burned cell (urban cells included,
-  WP 1.13).
-* **Uncertainty.** :func:`bootstrap_ci`, a percentile bootstrap interval for a mean, and
-  :func:`paired_difference_ci`, the same for the mean difference of paired values (two
-  ensembles run on the same seeds). Both are seeded, so results reproduce. For a plain
-  Student-t interval see :func:`wildfire_sim.ensemble.mean_ci`.
+* **Area and overlap**: :func:`burned_area_ha`, :func:`jaccard`, :func:`sorensen`
+  (``2|A and B| / (|A| + |B|)``), :func:`area_ratio`; for an ensemble, :func:`consensus_mask`
+  (cells burned in at least half the runs).
+* **Arrival error** (:func:`arrival_interval_error`): a VIIRS detection bounds the arrival to
+  ``(t_clear, t_detect]`` (WP 2.7). The simulated arrival is the earliest in the detection's
+  375 m footprint; the error is 0 inside the interval, else the distance to it. If nothing in the
+  footprint burned by the window end, the error is ``max(0, window_end - t_detect)``, the least
+  consistent with a later arrival; using ``t_detect`` as the arrival would bias rates low.
+* **Losses**: :func:`asset_loss`, the asset value of burned cells (urban included).
+* **Uncertainty**: seeded percentile bootstraps of a mean (:func:`bootstrap_ci`) and of a
+  paired mean difference (:func:`paired_difference_ci`); for a Student-t interval see
+  :func:`wildfire_sim.ensemble.mean_ci`.
 
 References:
     Efron, B. & Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman & Hall,

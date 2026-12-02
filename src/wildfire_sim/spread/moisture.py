@@ -1,12 +1,9 @@
 """Dead fuel moisture from temperature and relative humidity (docs/plan.md section 2.2, WP 2.1c).
 
-Fine dead fuels gain and lose water with the air around them, so the 1-hour fuel moisture that
-drives Rothermel's moisture damping follows the daily cycle of temperature and humidity: low in
-the afternoon, high before dawn. This module computes it hour by hour.
+Hour by hour, following the 1978 NFDRS without fuel moisture sticks (Cohen & Deeming 1985):
 
-1. **Equilibrium moisture content** (EMC), the moisture dead wood reaches in steady air:
-   Simard's (1968) regression on the Wood Handbook tables, as printed in Cohen & Deeming
-   (1985, eqs. 1a-1c), with ``T`` in deg F and ``H`` the relative humidity in percent:
+1. **Equilibrium moisture content** (EMC, percent): Simard's (1968) regression (Cohen & Deeming
+   1985, eqs. 1a-1c), ``T`` in deg F and ``H`` in percent:
 
    .. math::
 
@@ -16,26 +13,16 @@ the afternoon, high before dawn. This module computes it hour by hour.
        21.0606 + 0.005565 H^2 - 0.00035 H T - 0.483199 H & H \\ge 50
        \\end{cases}
 
-   in percent. It reproduces the Wood Handbook's Table 4-2 (Glass & Zelinka 2010) within 1.0
-   percentage point from 30 to 110 deg F (``tests/test_moisture.py``).
-2. **Fuel-level air.** Sunshine heats the fuel surface, so the air touching the fuel is warmer
-   and drier than at instrument height. The state-of-weather code (cloudiness) adds to the
-   temperature and multiplies the humidity (Byram & Jemison 1943; Cohen & Deeming 1985, p. 3).
-   Without a code (night, or no sky observation) the instrument values are used.
-3. **1-h and 10-h moisture**: ``MC1 = 1.03 EMC`` and ``MC10 = 1.28 EMC`` with the EMC at the
-   fuel, the rule of the 1978 National Fire-Danger Rating System without fuel moisture sticks
-   (Cohen & Deeming 1985, pp. 3-4). The 10-h moisture is therefore ``1.28 / 1.03`` times the
-   1-h moisture, the cited offset the plan asks for.
+   It matches the Wood Handbook's Table 4-2 (Glass & Zelinka 2010) within 1 point from 30 to
+   110 deg F.
+2. **Fuel-level air**: the state-of-weather code (cloudiness) raises the temperature and lowers
+   the humidity at the sunlit fuel (Byram & Jemison 1943; Cohen & Deeming 1985, p. 3). No code
+   (night) means instrument values.
+3. **1-h and 10-h moisture**: ``MC1 = 1.03 EMC`` and ``MC10 = 1.28 EMC`` at the fuel (pp. 3-4).
 
-The 100-h moisture is not computed here; it comes from gridMET (WP 2.4).
-
-**Limitation.** Both moistures are equilibrium values for the hour's weather, with no time lag.
-For 1-h fuels that is the NFDRS assumption ("the response ... is so rapid that only the
-potential moisture content ... is required"). For 10-h fuels it is the NFDRS rule for one
-afternoon observation; applied every hour it swings the 10-h moisture through the full daily
-cycle, which a 10-hour time lag would damp.
-
-All parameters are in ``configs/fuel_moisture.yaml``.
+Both are equilibrium values with no time lag: the NFDRS assumption for 1-h fuels, but applied
+hourly it over-swings the 10-h moisture, which a 10-h lag would damp. The 100-h moisture comes
+from gridMET (WP 2.4). Parameters are in ``configs/fuel_moisture.yaml``.
 
 References:
     Byram, G. M. & Jemison, G. M. (1943). Solar radiation and forest fuel moisture. J. Agric.

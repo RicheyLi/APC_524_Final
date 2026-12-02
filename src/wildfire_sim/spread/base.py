@@ -36,8 +36,8 @@ class SpreadOutput:
         ros: ``(K, H, W)`` float array, m/s. ``ros[k, r, c]`` is the rate at which fire in cell
             ``(r, c)`` spreads toward its neighbour in stencil direction ``k``. Must be >= 0 and
             exactly 0 wherever the source cell cannot burn.
-        intensity: ``(H, W)`` Byram fireline intensity at the head, kW/m. Used for line
-            breaching and crew safety. May be all zeros for rules that do not model it. This is
+        intensity: ``(H, W)`` Byram fireline intensity at the head, kW/m. Used for break
+            breaching (WP 2.9). May be all zeros for rules that do not model it. This is
             the head value: the simulator scales it down to the local front-normal rate when a
             cell ignites (docs/plan.md section 2.2), so a flank is cooler than the head.
         flame_length: ``(H, W)`` head flame length, m. May be all zeros.
@@ -86,7 +86,7 @@ class SpreadRule(Protocol):
             grid: Current grid. Rules read the static layers, ``fireline`` and ``retardant``;
                 they must not modify the grid, and their output must not depend on ``state``,
                 ``burn_timer``, ``intensity`` or ``arrival_time``: the simulator caches the
-                output and recomputes it only when the weather or a suppression layer changes.
+                output and recomputes it only when the weather or a control layer changes.
             weather: Weather in force this step.
             stencil: Neighbour directions; ``ros`` has one slab per direction.
 
@@ -273,11 +273,11 @@ def draw_crossing_thresholds(
 
     Compared with drawing a random number every step this is exact when the rate changes
     during a crossing (weather shift, retardant), needs no special functions in the time
-    loop, and gives common random numbers: two runs with the same seed and different
-    suppression policies see the same fire "luck" on every link.
+    loop, and gives common random numbers: two runs with the same seed and different hooks
+    or inputs see the same fire "luck" on every link.
 
     Args:
-        rng: Generator dedicated to spread randomness (never shared with suppression).
+        rng: Generator dedicated to spread randomness (never shared with hooks).
         shape: Gamma shape ``k`` (dimensionless), >= 1; ``ScenarioConfig.spread.arrival_shape``.
         stencil: Neighbour stencil with ``K`` directions.
         grid_shape: ``(H, W)``.

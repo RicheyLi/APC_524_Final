@@ -1,31 +1,15 @@
 """Measure the front speed of the real simulator relative to the nominal rate of spread.
 
-Produces the front-speed correction table ``configs/kernel_correction.yaml`` (docs/plan.md
-section 2.1, WP 1.4). Each run burns flat uniform fuel (dx = 30 m) with the constant rule
-(R = 0.2 m/s), no wind, from one central ignition, through :func:`wildfire_sim.sim.run` with a
-*neutral* correction (an empty table in a temporary copy of ``configs/``, selected with
-``WILDFIRE_SIM_CONFIGS``), so the measured speed is the lattice's own.
+Produces ``configs/kernel_correction.yaml`` (docs/plan.md section 2.1, WP 1.4): flat fuel, the
+constant rule (0.2 m/s), no wind, a central ignition, with a neutral (empty) correction table so
+the speed measured is the lattice's own. On the burned set ``B(T)``, front speed / R by:
 
-Measures (all dimensionless, front speed / R), evaluated on the burned set
-``B(T) = {cells with arrival_time <= T}``:
+* ``area``: ``sqrt(|B| / pi) dx / T``, the all-direction average. **This defines the correction**;
+* ``axis``: mean extent along the grid axes; ``diag``: along the diagonals.
 
-* ``area``: area-equivalent radius ``sqrt(|B| / pi) dx / T``. **This defines the correction.**
-  It averages the front speed over all directions, and counting cell centres inside the
-  front estimates the burned area without the half-cell bias of an extent.
-* ``axis``: mean extent along the four grid axes, ``(ptp(col) + ptp(row)) / 4 * dx / T``.
-* ``diag``: mean extent along the four diagonals, ``(ptp(row + col) + ptp(row - col)) / 4 / sqrt(2) * dx / T``.
-
-The three differ by a few percent: that is the lattice's residual anisotropy, which one scalar
-cannot remove. The area measure sits between the axis and the diagonal, so after the
-correction neither is off by more than about 3 %; calibrating on the axis would push the
-diagonal (and every direction in between) further off.
-
-The time ``T`` is not fixed: it is the arrival time at which ``|B|`` first reaches
-``pi * r_ref^2`` cells, i.e. the moment the burn's area-equivalent radius is ``r_ref`` cells.
-Every shape is therefore measured at the same spatial scale, which matters because the
-speed of a first-passage front still grows slowly with distance (``--scale`` prints it).
-Arrival times do not depend on ``dt`` for constant rates (the in-step cascade is exact), so
-one run gives ``B(T)`` for every ``T``.
+They differ by a few percent of residual anisotropy; correcting by area keeps both within about
+3 %. ``T`` is when ``|B|`` reaches ``pi r_ref^2`` cells, so every shape is measured at the same
+scale (front speed still grows slowly with distance: ``--scale``).
 
 Usage::
 

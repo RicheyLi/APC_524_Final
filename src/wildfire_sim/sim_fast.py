@@ -1,36 +1,19 @@
 """Compiled fire engine (WP 1.7): the per-step update of :mod:`wildfire_sim.sim` in Numba.
 
-Select it with ``engine: numba`` in a scenario (``ScenarioConfig.engine``). It needs the
-optional ``fast`` extra (``uv sync --extra fast``); numba is imported only when this engine is
-first used, so ``import wildfire_sim`` and the NumPy engine never need it.
-
-**Design.** :func:`wildfire_sim.sim.run` does all the setup (grid, thresholds drawn from the
-same seed streams, kernel correction, residence times, weather series, hooks, the initial
-ignition) for both engines. :class:`NumbaFireEngine` subclasses the NumPy engine and keeps its
-spread-rule cache (:meth:`~wildfire_sim.sim._FireEngine.refresh`: the rule output, link rates
-from :func:`~wildfire_sim.spread.base.link_rate_of_spread`, the correction and the
-blocked-link mask, all computed by the NumPy code) and its initial-ignition code. It replaces
-only :meth:`advance`, the hot per-step update, with one ``@numba.njit`` kernel
-(:func:`_step`) working on the same flat per-cell arrays:
+Selected by ``engine: numba``; needs the ``fast`` extra, imported only on first use.
+:func:`wildfire_sim.sim.run` does the setup for both engines, and :class:`NumbaFireEngine`
+keeps the NumPy engine's rule cache (:meth:`~wildfire_sim.sim._FireEngine.refresh`) and initial
+ignition, replacing only :meth:`advance` with one ``@numba.njit`` kernel (:func:`_step`):
 
 1. drop cells a hook extinguished;
-2. crossings from the cells burning at the step start (stored progress), then their progress;
-3. the in-step cascade, as a Dijkstra search with an indexed binary heap over the cells reached
-   in this step (the NumPy engine finds the same shortest-path fixed point by label
-   correction);
-4. ignition of the cells reached (state, arrival time, flaming clock), their progress and their
-   front-normal fireline intensity (the plane fit of :func:`wildfire_sim.sim.front_normal_rate`);
-5. burn-out (flaming clocks, live and stalled links, the dormant clock, ``max_source_age_s``).
+2. crossings and progress of the cells burning at the step start;
+3. the in-step cascade, a Dijkstra search with an indexed binary heap (the NumPy engine reaches
+   the same fixed point by label correction);
+4. ignition: state, arrival time, flaming clock, progress and front-normal intensity;
+5. burn-out: flaming, live and stalled links, the dormant clock, ``max_source_age_s``.
 
-Every arithmetic expression is the NumPy engine's, element by element, so results agree to
-floating-point rounding; only the order in which the cascade visits cells differs. Events are
-built in Python from the cells the kernel reports, exactly as the NumPy engine builds them.
-
-Edge detection (WP 1.11) needs nothing here: :func:`wildfire_sim.sim.run` derives
-``reached_edge_s`` and the ``"edge"`` event from the arrival times, for both engines alike.
-
-The kernel draws no random numbers. Compiled code is cached on disk (``cache=True``) next to
-this file or in ``NUMBA_CACHE_DIR``; when no cache location is writable it compiles in memory.
+Each expression matches the NumPy engine's, so results agree to rounding. The kernel draws no
+random numbers and is cached on disk (``cache=True`` or ``NUMBA_CACHE_DIR``) when writable.
 """
 
 from __future__ import annotations

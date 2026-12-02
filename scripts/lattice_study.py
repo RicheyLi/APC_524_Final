@@ -1,44 +1,19 @@
 """Lattice study (WP 1.4): how well each stencil represents an elliptical fire.
 
-Regenerates the figures and the CSV of ``docs/lattice_study.md`` under ``docs/img/lattice/``.
+Regenerates the figures and CSV of ``docs/lattice_study.md`` under ``docs/img/lattice/``.
 
-For stencils 8 and 16, length-to-breadth ratios LB in {1, 1.5, 3, 6} and head directions
-{0, 22.5, 45} degrees (bearing, clockwise from north), the simulator (:func:`wildfire_sim.sim.run`
-with the shipped front-speed correction, ``arrival_shape = 20``) burns flat uniform fuel with an
-elliptical spread rule
+For stencils 8 and 16, LB in {1, 1.5, 3, 6} and head bearings {0, 22.5, 45} deg, the simulator
+(shipped correction, ``arrival_shape`` 20 and :data:`ALT_SHAPE` 200) burns flat fuel with
+``R(theta) = R_head (1 - e) / (1 - e cos theta)``. The burn's head, back and half-width (largest
+projections of cells with ``arrival_time <= T``) are compared with the analytic ellipse (rear
+focus at the ignition). The *deterministic lattice limit* (all thresholds 1: ``T`` times the
+convex hull of ``R(theta_k) u_k``) is also computed for 8-, 16- and hypothetical 32- and
+48-neighbour stencils.
 
-    R(theta) = R_head (1 - e) / (1 - e cos(theta)),   e = sqrt(LB^2 - 1) / LB,
-
-where theta is the angle between a stencil direction and the head direction. The continuum
-burn from a point at time T is the ellipse with the ignition at its rear focus: head distance
-``R_head T``, back distance ``R_head T (1 - e) / (1 + e)``, half-width ``b = a sqrt(1 - e^2)``
-with ``a = (head + back) / 2``. The simulated distances are the largest projections of burned
-cell centres (``arrival_time <= T``) on the head direction, its opposite and its normal.
-
-The script also computes the *deterministic lattice limit*: with every crossing threshold equal
-to 1 the burn at large T is ``T`` times the convex hull of the link points ``R(theta_k) u_k``
-(``u_k`` the unit vector of stencil direction k), so its head, back and half-width are support
-functions of that polygon. That is computed for 8, 16 and hypothetical 32- and 48-neighbour
-stencils (all primitive offsets with ``max(|dr|, |dc|) <= 3`` or ``4``), which the simulator
-does not have.
-
-Every simulated case is run at the default ``arrival_shape = 20`` and again at
-:data:`ALT_SHAPE` (200), each with its shipped correction, and the uncorrected head speed of an
-axis-aligned ellipse is printed by LB (the kernel-noise speed-up that the correction assumes).
-
-Outputs (``docs/img/lattice/``; ``_shape200`` files for the alternative shape):
-
-* ``ellipse_errors.csv``: simulated head / flank / back distances and relative errors.
-* ``ellipse_errors.png``: relative error of head, flank and back distance against LB.
-* ``outline_stencil8.png``, ``outline_stencil16.png``: burned cells over the analytic ellipse.
-* ``hull_limit.png``: worst-case deterministic-limit error over head directions vs LB.
-* ``isotropic_profile.png``: front speed / R against direction with no wind, after correction.
-
-WP 2.1d adds lattice-fitted rates (``wildfire_sim.spread.ellipse.fit_rates``): ``--fit-tables``
-fits them on a grid of ratios and canonical head bearings and writes
-``configs/lattice_fit_8.csv`` and ``configs/lattice_fit_16.csv``; ``--fitted`` simulates sampled
-and fitted rates at head bearings 0, 13.3, 22.5 and 45 degrees (shape 200), reports the
-largest ratio within 10 % for each, and writes ``fitted_errors.csv`` and ``fitted_limit.png``.
+Outputs (``_shape200`` for the alternative shape): ``ellipse_errors.csv`` and ``.png``,
+``outline_stencil8.png``, ``outline_stencil16.png``, ``hull_limit.png``,
+``isotropic_profile.png``. WP 2.1d: ``--fit-tables`` writes ``configs/lattice_fit_{8,16}.csv``;
+``--fitted`` compares sampled and fitted rates (``fitted_errors.csv``, ``fitted_limit.png``).
 
 Usage::
 

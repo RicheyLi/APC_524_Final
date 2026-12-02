@@ -1,36 +1,22 @@
 """Hourly weather at a point from the HRRR analysis (WP 2.4 follow-up, docs/plan.md section 13).
 
-The High-Resolution Rapid Refresh (HRRR; Dowell et al. 2022) is NOAA's 3 km hourly model of the
-contiguous US; its hourly *analysis* (forecast hour 0, ``wrfsfcf00``) is the best estimate of
-each hour's weather. The plan uses it for both validation fires because its archive has every
-hour of their weather windows, while gridMET's daily means cannot represent winds such as the
-Santa Ana that drove fire B.
+The High-Resolution Rapid Refresh (HRRR; Dowell et al. 2022) is NOAA's hourly 3 km model; its
+analysis (``wrfsfcf00``) covers every hour of both fires, and resolves winds such as the Santa
+Ana that daily gridMET cannot.
 
-**Reading only what is needed.** Each hourly file on NOAA's AWS archive is about 130 MB, but a
-published index (``.idx``) gives each field's byte offset, so only five fields are downloaded
-by HTTP byte range, 1-2 MB each: 2 m temperature (``TMP``) and relative humidity (``RH``), the
-10 m wind components (``UGRD``, ``VGRD``) and total cloud cover (``TCDC``). They are decoded with
-the GRIB2 driver of the GDAL that ``rasterio`` ships (no further dependency) and sampled at the
-grid centroid by bilinear interpolation on the 3 km grid.
+Each 130 MB hourly file on NOAA's public AWS archive has an ``.idx`` of byte offsets, so only
+five fields are fetched by HTTP range (1-2 MB each): ``TMP`` and ``RH`` at 2 m, ``UGRD`` and
+``VGRD`` at 10 m, and ``TCDC``. They are decoded by rasterio's GDAL GRIB2 driver and sampled
+bilinearly at the grid centroid. The winds are grid-relative (flag table 3.3, bit 5), about 14
+deg off true north at 120 W, and are rotated by ``n (lon - LoV)`` with the projection read from
+each file's header (:func:`lambert_from_grib`). Values are cached as ``hrrr-<key>/hourly.csv``
+with a manifest (URLs, byte ranges, SHA-256).
 
-**Winds are grid-relative.** The HRRR's Lambert conformal grid is centred on 97.5 W, and its
-GRIB2 files flag the wind components as relative to the grid's axes (flag table 3.3, bit 5), so
-at 120 W they are about 14 deg off true north. They are rotated by the standard formula for a
-Lambert grid: the angle ``n (lon - LoV)``, with ``n`` the cone constant from the standard
-parallels; the projection parameters and the flag are read from each file's own header
-(:func:`lambert_from_grib`), not assumed.
-
-Each region's hourly values are cached as ``hrrr-<key>/hourly.csv`` with a manifest (URLs, byte
-ranges, SHA-256). The archive is public; no account is needed.
-
-**Wind on the native grid (WP 3.4).** The same UGRD and VGRD messages also give the wind on every
-HRRR node of a small window around a fire grid (:func:`fetch_hrrr_wind_field`): the nodes
-covering the grid's cell centres plus one node of margin on every side, each node's components
-rotated to earth-relative at that node's own longitude (the rotation angle ``n (lon - LoV)``
-changes by about 0.02 deg per km east-west), and each cell centre's fractional position in the
-window, so that the run can interpolate with numpy alone (:mod:`wildfire_sim.wind_field`). It is
-cached beside the point values as ``hrrr-<key>/wind-<grid key>.npz`` with its own manifest
-``wind-<grid key>.json``. When neither is cached yet, both are made from one download.
+**Wind field (WP 3.4).** :func:`fetch_hrrr_wind_field` keeps the wind on every HRRR node around a
+fire grid (one node of margin), each rotated at its own longitude, with each cell centre's
+fractional position among them, so runs interpolate with NumPy alone
+(:mod:`wildfire_sim.wind_field`). It is cached as ``hrrr-<key>/wind-<grid key>.npz`` and
+``.json``; with nothing cached, one download serves both.
 
 References:
     Dowell, D. C. et al. (2022). The High-Resolution Rapid Refresh (HRRR): an hourly updating
@@ -339,14 +325,6 @@ def _decode_once(decode: Callable[[bytes], Field]) -> Callable[[bytes], Field]:
         return hit[1]
 
     return wrapped
-
-
-def fetch_hour(
-    t: dt.datetime, lat: float, lon: float, get: Get, decode: Callable[[bytes], Field]
-) -> tuple[HrrrHour, dict[str, Any]]:
-    """Download and sample one analysis hour; also returns its provenance (URL, byte ranges)."""
-    messages, provenance = download_messages(t, get)
-    return hour_values(messages, t, lat, lon, decode), provenance
 
 
 _COLUMNS = ("time_utc", "temperature_c", "relative_humidity", "wind_speed", "wind_from_deg", "cloud_fraction")

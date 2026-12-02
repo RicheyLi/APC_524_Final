@@ -1,31 +1,23 @@
 """Spatially varying wind from the HRRR's native grid (WP 3.4).
 
-A region's ``wind_field.npz`` (written by the region build, :mod:`wildfire_sim.data.cache`) holds
-the hourly HRRR 10 m wind on the analysis nodes of a small window around the region, already
-rotated to earth-relative components, and every grid cell's fractional position in that window.
-:class:`WindFieldSeries` turns it into a :class:`~wildfire_sim.grid.WindField` for the grid at
-any simulated time, with numpy only (no geospatial dependency at run time):
+:class:`WindFieldSeries` reads a region's ``wind_field.npz`` (:mod:`wildfire_sim.data.cache`)
+and gives a :class:`~wildfire_sim.grid.WindField` for any simulated time, with NumPy only:
 
-* **Space.** Bilinear interpolation of the east and north components ``u`` and ``v`` (not of
-  speed and direction, which do not interpolate: two opposite winds average to calm, not to a
-  wind at right angles) between the four nodes around each cell, in the HRRR grid's index
-  space, as :func:`wildfire_sim.data.hrrr.sample_bilinear` does at a point. There is no
-  downscaling: the field is as smooth as the 3 km analysis.
-* **Time.** Piecewise constant, like :class:`~wildfire_sim.grid.WeatherSeries`: hour ``k``
-  applies from ``times_s[k]`` until the next one; the series uses the same times as the
-  region's ``weather.yaml``. Each hour's field is computed once and reused.
-* **Speed and direction** from the interpolated components with the convention of
-  :func:`wildfire_sim.data.hrrr.wind_from`: ``speed = hypot(u, v)`` (m/s) and the bearing the wind
-  blows from, ``atan2(-u, -v)`` in degrees clockwise from north (0 where calm).
+* **Space**: bilinear interpolation of the east and north components between the four HRRR
+  nodes around each cell (components, since opposite winds must average to calm); no
+  downscaling below 3 km.
+* **Time**: piecewise constant on the hours of the region's ``weather.yaml``, each hour computed
+  once.
+* **Speed and direction**: ``hypot(u, v)`` m/s and the from-bearing ``atan2(-u, -v)``, degrees
+  clockwise from north (0 when calm), as :func:`wildfire_sim.data.hrrr.wind_from`.
 
-File format (``_format_version`` 1), all arrays C-ordered:
+File format (``_format_version`` 1), C-ordered arrays:
 
-* ``times_s`` ``(T,)`` float64: simulated seconds from the region's ``weather_start_utc``;
-  ``times_s[0] = 0``, strictly increasing.
+* ``times_s`` ``(T,)`` float64: seconds from ``weather_start_utc``, starting at 0, increasing;
 * ``u``, ``v`` ``(T, ny, nx)`` float32: earth-relative east and north 10 m wind, m/s, on the
-  window's nodes (row 0 is the window's first row in the HRRR raster as GDAL reads it).
-* ``cell_i``, ``cell_j`` ``(H, W)`` float32: each grid cell centre's fractional (row, column)
-  in the window, node centres at integers.
+  window's nodes (row 0 as GDAL reads the HRRR raster);
+* ``cell_i``, ``cell_j`` ``(H, W)`` float32: each cell centre's fractional (row, column) in the
+  window, nodes at integers.
 """
 
 from __future__ import annotations

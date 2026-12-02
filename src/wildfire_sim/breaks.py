@@ -1,49 +1,28 @@
 """Break crossing: roads, streams and built lines that hold or are breached (WP 2.9).
 
-A *break* (docs/plan.md section 3) is a road or stream narrower than the barrier threshold
-(WP 2.5) or a constructed line (``Grid.fireline`` with a width): its cell keeps its fuel and stores the break's width
-in ``Grid.break_width_m``. It does not slow the fire; it holds or it is crossed.
+A *break* (docs/plan.md section 3) is a road or stream narrower than the barrier threshold, or a
+constructed line (``Grid.fireline`` with a width). Its cell keeps its fuel and stores its width
+in ``Grid.break_width_m``; it does not slow the fire but either holds or is crossed.
 
-**The breach model.** Wilson's (1988) logistic model of the probability that a head fire of
-intensity ``I`` (MW/m) crosses a break ``W`` m wide, with ``T = 1`` when trees stand near it
-(:func:`breach_probability`; coefficients, fitted range and the minimum intensity in
-``configs/breach.yaml``):
+**Breach model.** Wilson's (1988) logistic probability that a fire of intensity ``I`` (MW/m)
+crosses a break ``W`` m wide, ``T = 1`` with trees within one cell
+(:func:`breach_probability`, ``configs/breach.yaml``):
 
 .. math::
 
     p_b = \\frac{e^b}{1 + e^b}, \\qquad b = 1.36 + 0.36\\,I + (0.61\\,T - 0.99)\\,W
 
-Below the minimum intensity (a placeholder, section 13) a break always holds, so a rule that
-reports no intensity never breaches anything. Trees count as present when the break cell or
-one of its 8 neighbours has canopy cover above ``tree_cover_min``.
+Below a minimum intensity a break always holds.
 
-**No chance per time step** (section 4). Each cell gets one uniform number ``u_c`` at the start
-of the run, from the fourth child of the run's ``SeedSequence`` (:func:`draw_breach_thresholds`;
-the first three children are those of earlier versions, so existing runs keep their draws). A
-break is breached the first time ``p_b(I_peak, W, T) >= u_c``, where ``I_peak`` is the highest
-intensity any adjacent (8-neighbour) cell has burned with. The engine fixes a cell's intensity
-when it ignites (WP 1.12), and ``p_b`` rises with intensity, so the breach happens when the
-first adjacent cell whose own intensity reaches the cell's threshold ignites: that cell's
-arrival time is the breach time, whatever the time step.
+**One draw per cell** (section 4): ``u_c`` from the fourth child of the run's ``SeedSequence``
+(:func:`draw_breach_thresholds`), so earlier streams are unchanged. A break is breached the
+first time ``p_b(I_peak, W, T) >= u_c``, ``I_peak`` the highest intensity of an adjacent burned
+cell. Intensities are fixed at ignition, so the breach time does not depend on the time step.
 
-**What happens in the run** (:class:`BreakState`, driven by :func:`wildfire_sim.sim.run` for both
-engines):
-
-1. At setup, every FUEL cell with ``break_width_m > 0`` (except initial ignition cells) and
-   every constructed line (``fireline``) cell with a width is *held*: it is UNBURNABLE, so it
-   stops spread and blocks diagonal and knight moves past it like any barrier. A fireline cell
-   without a width stays an unconditional barrier, as before.
-2. After each step, held cells next to newly ignited cells are checked. A breached cell turns
-   back into fuel (a breached line is removed) and is scheduled to ignite when the fire would
-   have crossed it from the neighbour that breached it: that neighbour's arrival plus the
-   crossing time of their link (its threshold over its rate). Scheduling matters for fast
-   fires: the neighbour may have burned out by the end of the step.
-3. At the start of each step, scheduled cells whose time has come and that are still FUEL are
-   ignited at their scheduled time, which may lie inside an earlier step; their links are
-   credited with the spread time since then, as the engine does for cells lit inside a step.
-
-A grid without breaks never creates a :class:`BreakState` that does anything, so its runs are
-bit-identical to earlier versions.
+**In a run** (:class:`BreakState`, both engines): held break cells are UNBURNABLE barriers. After
+each step, those next to new ignitions are tested; a breached cell returns to fuel and is
+scheduled to ignite at the neighbour's arrival plus the link's crossing time, possibly inside an
+earlier step. A grid without breaks runs bit-identically to one before this module.
 
 References:
     Wilson, A. A. G. (1988). Width of firebreak that is necessary to stop grass fires: some

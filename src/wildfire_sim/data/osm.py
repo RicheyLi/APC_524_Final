@@ -1,34 +1,22 @@
 """Roads, water and buildings from OpenStreetMap (docs/plan.md section 3, WP 2.5).
 
-OpenStreetMap features in a bounding box become three things on the simulation grid:
+OpenStreetMap features in a bounding box become, on the grid:
 
-* **Unburnable cells.** Water mapped as polygons (``natural=water``, ``waterway=riverbank``,
-  ``landuse=reservoir``) becomes WATER; motorways and trunk roads, and any road or waterway at
-  least ``unburnable_width_m`` wide, become ROAD (or WATER for a waterway). This is the barrier
-  rule of section 3: a 30 m cell is wider than most roads and streams, so marking every road
-  cell unburnable would create barriers that do not exist.
-* **Breaks.** A narrower road or stream leaves the cell's fuel in place and stores the
-  feature's width in ``Grid.break_width_m`` (m), which the breach model of WP 2.9 reads: a break
-  holds or is crossed depending on the fire's intensity and the width (Wilson 1988). Where
-  several cross one cell, the widest counts.
-* **Asset value.** ``asset_value = buildings in the cell * usd_per_building`` (``costs.yaml``);
-  a building is counted in the cell holding its representative point.
+* **Unburnable cells** (the barrier rule): water polygons become WATER; motorways, trunk roads
+  and any road or waterway at least ``unburnable_width_m`` wide become ROAD or WATER.
+* **Breaks**: narrower roads and streams keep the fuel and store their width (m, the widest
+  where several cross) in ``Grid.break_width_m`` for the breach model (WP 2.9, Wilson 1988).
+* **Asset value**: buildings per cell (at their representative point) times
+  ``usd_per_building`` (``costs.yaml``).
 
-**Widths.** A line feature's width is its ``width`` tag (metres, feet converted), else for a road
-its ``lanes`` tag times the lane width, else the default of its class in ``configs/osm.yaml``.
-Classes without a default (footpaths, cycleways, steps, proposed roads, ...) are ignored.
+A line's width is its ``width`` tag, else ``lanes`` times the lane width, else its class default
+(``configs/osm.yaml``); classes without one are ignored, as are tunnels, culverts, bridges and,
+unless ``include_intermittent``, seasonal water. Polygons fill the cells whose centres they hold;
+lines fill every cell they touch and are made 4-connected (:func:`close_diagonal_gaps`) so no
+stencil move crosses them.
 
-**What is left out.** Features in a tunnel or culvert, or on a bridge, are not surface breaks
-and are ignored. Intermittent streams and ponds are ignored unless ``include_intermittent`` is
-set (they are dry in the fire season). Water polygons fill the cells whose centres they
-contain; lines fill every cell they touch and are then made 4-connected
-(:func:`close_diagonal_gaps`), so no stencil move, knight moves included, crosses a line
-between two of its cells that meet only at a corner.
-
-**Getting the data.** :func:`fetch_osm` queries the Overpass API through ``osmnx`` and caches the
-features as GeoJSON with a SHA-256 manifest under ``data/cache/osm-<key>/``. Rasterizing needs
-``rasterio`` and ``geopandas``; all three are in the ``geo`` extra (``uv sync --extra geo``).
-The classification itself (:func:`classify`) is plain Python.
+:func:`fetch_osm` queries Overpass through ``osmnx`` and caches GeoJSON with a SHA-256 manifest;
+rasterizing needs ``rasterio`` and ``geopandas`` (``geo`` extra); :func:`classify` is plain Python.
 
 Data: (c) OpenStreetMap contributors, available under the Open Database Licence (ODbL).
 
