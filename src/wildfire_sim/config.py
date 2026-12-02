@@ -147,41 +147,16 @@ class IgnitionConfig(_Strict):
         return self
 
 
-# ----------------------------------------------------------------------------- suppression / cost
-
-
-class ResourceConfig(_Strict):
-    """One suppression resource type. Parameter semantics are defined in WP 4.2."""
-
-    type: Literal["crew", "dozer", "engine", "aircraft"]
-    count: Annotated[int, Field(ge=0)] = 0
-    dispatch_delay_s: Annotated[float, Field(ge=0)] = 0.0
-    work_rate: Annotated[float, Field(ge=0, description="m/h of line, or L per drop")] = 0.0
-    hourly_cost_usd: Annotated[float, Field(ge=0, description="0 = use the CostConfig rate for this type")] = 0.0
-    max_flame_length_m: Annotated[float, Field(ge=0, description="NWCG safety limit; 0 = unlimited")] = 0.0
-    source: str = ""
-
-
-class SuppressionConfig(_Strict):
-    policy: Annotated[str, Field(min_length=1)] = "none"
-    params: dict[str, Any] = Field(default_factory=dict, description="policy parameters tuned by the optimizer")
-    resources: list[ResourceConfig] = Field(default_factory=list)
-    decision_interval_s: Annotated[float, Field(gt=0)] = 1800.0
+# ----------------------------------------------------------------------------- asset values
 
 
 class CostConfig(_Strict):
-    """Unit costs for the objective in docs/plan.md (Strategy search). All cited.
+    """Asset values at risk (``configs/costs.yaml``). All cited.
 
-    One hourly rate per :class:`ResourceConfig` type. A resource whose own
-    ``hourly_cost_usd`` is 0 is charged at the rate given here.
+    ``usd_per_building`` sets ``Grid.asset_value`` when a region is built (WP 2.5) and so the
+    loss :func:`wildfire_sim.metrics.asset_loss` reports.
     """
 
-    crew_usd_per_h: CitedValue
-    dozer_usd_per_h: CitedValue
-    engine_usd_per_h: CitedValue
-    aircraft_usd_per_h: CitedValue
-    water_usd_per_l: CitedValue
-    retardant_usd_per_l: CitedValue
     usd_per_building: CitedValue
     usd_per_ha_wildland: CitedValue
 
@@ -255,7 +230,6 @@ class ScenarioConfig(_Strict):
     weather: WeatherConfig = Field(default_factory=WeatherConfig)
     spread: SpreadConfig = Field(default_factory=SpreadConfig)
     ignition: IgnitionConfig
-    suppression: SuppressionConfig = Field(default_factory=SuppressionConfig)
     dt_s: Annotated[float, Field(gt=0, description="time step, s")] = 30.0
     duration_s: Annotated[float, Field(gt=0, description="simulated length of the run, s")] = 3600.0
     stencil: StencilSize = 16

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "wildfire-sim"
 version = "0.1.0"
-description = "Cellular-automaton wildfire spread and suppression model with strategy optimization (APC 524 final project)"
+description = "Cellular-automaton wildfire spread model calibrated on two real fires (APC 524 final project)"
 readme = "README.md"
 authors = [
   {name = "Richey Li", email = "rl3936@princeton.edu"},
@@ -56,7 +56,7 @@ geo = [
 rothermel = [
   "pyrothermel",
 ]
-# Strategy search (Phase 4).
+# Calibration studies (Phase 3).
 opt = [
   "optuna>=3.6",
 ]

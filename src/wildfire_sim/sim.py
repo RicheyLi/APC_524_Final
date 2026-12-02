@@ -104,12 +104,12 @@ from wildfire_sim.urban import UrbanModel, load_urban_model, residence_scale, ro
 from wildfire_sim.wind_field import WindFieldSeries, wind_field_for
 
 StepHook = Callable[[Grid, float, float, np.random.Generator], bool]
-"""Called once per step, before spread, as ``hook(grid, t_s, dt_s, suppression_rng)``.
+"""Called once per step, before spread, as ``hook(grid, t_s, dt_s, hook_rng)``.
 
-A hook may edit the suppression layers (``fireline``, ``retardant``) and ``state`` (for example
+A hook may edit the control layers (``fireline``, ``retardant``) and ``state`` (for example
 call ``grid.apply_unburnable()`` after adding a fireline, or set an extinguished cell to
 BURNED). It must not ignite cells. It returns True if it changed anything the spread rule or
-link blocking depends on (static layers, suppression layers, unburnable cells), which makes
+link blocking depends on (static layers, control layers, unburnable cells), which makes
 the simulator recompute the spread rule output and the blocked-link mask.
 """
 
@@ -256,8 +256,8 @@ def flame_length_from_intensity(intensity: FloatArray | float, model: FlameLengt
     """Flame length from fireline intensity (Byram 1959): ``L = 0.0775 * I ** 0.46``.
 
     Use it on the local, front-normal intensity (``grid.intensity`` or
-    :attr:`RunResult.front_intensity`) to get the local flame length that the crew safety limit
-    needs (WP 4.3): a flank can be workable while the head is not.
+    :attr:`RunResult.front_intensity`) to get the local flame length: a flank can have short
+    flames while the head does not.
 
     Args:
         intensity: Fireline intensity, kW/m (>= 0), any shape.
@@ -1086,10 +1086,10 @@ def run(
     """Run one simulation of ``config``.
 
     Random streams: ``SeedSequence(seed).spawn(4)`` gives the spread, perturbation (reserved
-    for WP 1.6), suppression and break streams (the first three are those of ``spawn(3)``, so
+    for WP 1.6), hook and break streams (the first three are those of ``spawn(3)``, so
     earlier runs keep their draws). The spread stream draws the ``(K, H, W)`` link thresholds
-    once; hooks receive a generator on the suppression stream, so suppression can never change
-    the fire's random draws; the break stream draws one breach threshold per cell
+    once; hooks receive a generator on the hook stream, so a hook can never change the fire's
+    random draws; the break stream draws one breach threshold per cell
     (:mod:`wildfire_sim.breaks`, WP 2.9).
 
     Break cells (``break_width_m > 0``, and constructed lines with a width) hold as barriers
@@ -1162,9 +1162,9 @@ def run(
 
     stencil = get_stencil(config.stencil)
     shape_k = config.spread.arrival_shape
-    spread_ss, _perturb_ss, suppression_ss, breaks_ss = np.random.SeedSequence(seed).spawn(4)
+    spread_ss, _perturb_ss, hook_ss, breaks_ss = np.random.SeedSequence(seed).spawn(4)
     thresholds = draw_crossing_thresholds(np.random.default_rng(spread_ss), shape_k, stencil, g.shape)
-    suppression_rng = np.random.default_rng(suppression_ss)
+    hook_rng = np.random.default_rng(hook_ss)
     breaks = BreakState(g, stencil, draw_breach_thresholds(breaks_ss, g.shape), ignition_cells)
     corrections = load_kernel_corrections()
     correction = corrections.value_for(config.stencil, shape_k)
@@ -1188,7 +1188,7 @@ def run(
             weather = dataclasses.replace(weather, wind_field=wind.at(t))
         changed = False
         for hook in hooks:
-            changed = bool(hook(g, t, dt, suppression_rng)) or changed
+            changed = bool(hook(g, t, dt, hook_rng)) or changed
         if changed:
             breaks.add_new(g)  # lines a hook built with a width are held like any break
         grid_changed = grid_changed or changed

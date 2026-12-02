@@ -13,7 +13,7 @@ key ``(i,)`` whatever ``n_runs`` is, so run ``i`` depends only on ``(base_seed, 
 ``n_runs`` and not on the worker count. See :func:`derive_seeds`.
 
 **Perturbation draws.** :func:`wildfire_sim.sim.run` splits its seed into three streams,
-``SeedSequence(seed).spawn(3)`` = spread / perturbation / suppression, and does not use the
+``SeedSequence(seed).spawn(3)`` = spread / perturbation / hook, and does not use the
 perturbation stream itself. The ensemble draws run ``i``'s input perturbation from
 ``default_rng(SeedSequence(seed_i).spawn(3)[1])`` (:func:`perturbation_rng`), in this fixed order:
 
@@ -134,7 +134,7 @@ def derive_seeds(base_seed: int, n_runs: int) -> tuple[int, ...]:
 def perturbation_rng(seed: int) -> np.random.Generator:
     """Generator on the perturbation stream of run seed ``seed``: ``SeedSequence(seed).spawn(3)[1]``.
 
-    :func:`wildfire_sim.sim.run` uses streams 0 (spread) and 2 (suppression) of the same split.
+    :func:`wildfire_sim.sim.run` uses streams 0 (spread) and 2 (step hooks) of the same split.
     """
     return np.random.default_rng(np.random.SeedSequence(seed).spawn(3)[1])
 

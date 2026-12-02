@@ -1,6 +1,6 @@
-"""Scores for comparing simulated and observed fires, and for strategies (WP 2.8).
+"""Scores for comparing simulated and observed fires (WP 2.8).
 
-The validation metrics of docs/plan.md section 7 and the objective terms of the strategy search:
+The validation metrics of docs/plan.md section 7:
 
 * **Burned area and overlap.** :func:`burned_area_ha`; :func:`jaccard` (intersection over
   union) and :func:`sorensen` (``2|A and B| / (|A| + |B|)``) between a simulated and an observed
@@ -14,12 +14,11 @@ The validation metrics of docs/plan.md section 7 and the objective terms of the 
   comparison window, the arrival is only known to be later than the window end, and the error
   is the smallest one consistent with that: ``max(0, window_end - t_detect)``. Scoring the
   detection time as the arrival would bias a calibrated spread rate low (section 7).
-* **Losses and costs.** :func:`asset_loss`, the asset value of every burned cell (urban cells
-  included, WP 1.13); :func:`suppression_cost`, resource hours at their hourly rates plus water
-  and retardant (``configs/costs.yaml``).
+* **Losses.** :func:`asset_loss`, the asset value of every burned cell (urban cells included,
+  WP 1.13).
 * **Uncertainty.** :func:`bootstrap_ci`, a percentile bootstrap interval for a mean, and
   :func:`paired_difference_ci`, the same for the mean difference of paired values (two
-  strategies run on the same seeds). Both are seeded, so results reproduce. For a plain
+  ensembles run on the same seeds). Both are seeded, so results reproduce. For a plain
   Student-t interval see :func:`wildfire_sim.ensemble.mean_ci`.
 
 References:
@@ -30,13 +29,10 @@ References:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
 
-from wildfire_sim.config import CostConfig
 from wildfire_sim.ensemble import EnsembleResult
 from wildfire_sim.grid import Grid
 from wildfire_sim.sim import RunResult
@@ -172,57 +168,12 @@ def arrival_interval_error(
     return out
 
 
-# ----------------------------------------------------------------------------- losses and costs
+# ----------------------------------------------------------------------------- losses
 
 
 def asset_loss(grid: Grid) -> float:
     """Asset value of every burning or burned cell, USD (urban cells included)."""
     return float(grid.asset_value[grid.burned_mask()].astype(np.float64).sum())
-
-
-ResourceType = Literal["crew", "dozer", "engine", "aircraft"]
-
-
-@dataclass(frozen=True)
-class ResourceUse:
-    """What one kind of resource did in a run (filled by the suppression model, Phase 4).
-
-    Attributes:
-        type: Resource type, as in ``ResourceConfig``.
-        count: Number of units.
-        hours: Hours each unit was committed (dispatch to release), h.
-        water_l: Water dropped in total, L.
-        retardant_l: Retardant dropped in total, L.
-        hourly_cost_usd: Rate per unit-hour, USD; 0 uses the ``CostConfig`` rate for the type
-            (the convention of ``ResourceConfig``).
-    """
-
-    type: ResourceType
-    count: int
-    hours: float
-    water_l: float = 0.0
-    retardant_l: float = 0.0
-    hourly_cost_usd: float = 0.0
-
-    def __post_init__(self) -> None:
-        if self.count < 0 or self.hours < 0 or self.water_l < 0 or self.retardant_l < 0 or self.hourly_cost_usd < 0:
-            raise ValueError("resource use must not be negative")
-
-
-def suppression_cost(fleet: Sequence[ResourceUse], costs: CostConfig) -> float:
-    """``sum(count x hours x rate) + water x price + retardant x price``, USD."""
-    rates = {
-        "crew": costs.crew_usd_per_h.value,
-        "dozer": costs.dozer_usd_per_h.value,
-        "engine": costs.engine_usd_per_h.value,
-        "aircraft": costs.aircraft_usd_per_h.value,
-    }
-    total = 0.0
-    for use in fleet:
-        rate = use.hourly_cost_usd if use.hourly_cost_usd > 0 else rates[use.type]
-        total += use.count * use.hours * rate
-        total += use.water_l * costs.water_usd_per_l.value + use.retardant_l * costs.retardant_usd_per_l.value
-    return total
 
 
 # ----------------------------------------------------------------------------- intervals

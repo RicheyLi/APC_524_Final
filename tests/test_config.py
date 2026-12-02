@@ -30,8 +30,8 @@ def test_shipped_scenarios_validate(name: str) -> None:
 
 def test_shipped_costs_validate() -> None:
     costs = load_costs(CONFIGS / "costs.yaml")
-    assert costs.crew_usd_per_h.value > 0
-    assert costs.crew_usd_per_h.source
+    assert costs.usd_per_building.value > 0
+    assert costs.usd_per_building.source
 
 
 def test_roundtrip_through_yaml(flat_scenario: ScenarioConfig, tmp_path: Path) -> None:
@@ -48,7 +48,6 @@ def test_minimal_scenario_defaults() -> None:
     assert isinstance(cfg.grid, SyntheticGridConfig)
     assert cfg.spread.rule == "constant"
     assert cfg.stencil == 16
-    assert cfg.suppression.policy == "none"
     assert len(cfg.weather.series) == 1
     series = cfg.weather.to_series()
     assert isinstance(series, WeatherSeries)
@@ -130,11 +129,29 @@ def test_arrival_shape_default_and_bounds() -> None:
         ScenarioConfig.model_validate(raw)
 
 
-def test_costs_cover_every_resource_type() -> None:
-    """Each ResourceConfig type has an hourly rate in CostConfig."""
-    costs = load_costs(CONFIGS / "costs.yaml")
-    for kind in ("crew", "dozer", "engine", "aircraft"):
-        assert getattr(costs, f"{kind}_usd_per_h").value >= 0
+def test_suppression_section_is_rejected() -> None:
+    """Suppression is out of scope (docs/plan.md section 10): a scenario that asks for it fails loudly."""
+    raw: dict = {
+        "name": "t",
+        "grid": {"kind": "synthetic", "generator": "flat_uniform"},
+        "ignition": {"center": True},
+        "suppression": {"policy": "none"},
+    }
+    with pytest.raises(ValidationError, match="suppression"):
+        ScenarioConfig.model_validate(raw)
+
+
+def test_costs_hold_only_asset_values() -> None:
+    """The resource, water and retardant rates of the removed strategy search are gone."""
+    assert set(CostConfig.model_fields) == {"usd_per_building", "usd_per_ha_wildland"}
+    with pytest.raises(ValidationError):
+        CostConfig.model_validate(
+            {
+                "usd_per_building": {"value": 1.0, "source": "s"},
+                "usd_per_ha_wildland": {"value": 0.0, "source": "s"},
+                "crew_usd_per_h": {"value": 1.0, "source": "s"},
+            }
+        )
 
 
 def test_load_yaml_reports_malformed_yaml_as_value_error(tmp_path: Path) -> None:

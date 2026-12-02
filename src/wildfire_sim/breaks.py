@@ -1,7 +1,7 @@
 """Break crossing: roads, streams and built lines that hold or are breached (WP 2.9).
 
 A *break* (docs/plan.md section 3) is a road or stream narrower than the barrier threshold
-(WP 2.5) or a line a crew built (WP 4.3): its cell keeps its fuel and stores the break's width
+(WP 2.5) or a constructed line (``Grid.fireline`` with a width): its cell keeps its fuel and stores the break's width
 in ``Grid.break_width_m``. It does not slow the fire; it holds or it is crossed.
 
 **The breach model.** Wilson's (1988) logistic model of the probability that a head fire of
