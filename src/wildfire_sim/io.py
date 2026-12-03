@@ -1,34 +1,30 @@
 """Run and ensemble directories: writing results to disk and reading them back (WP 1.8).
 
-The CLI (:mod:`wildfire_sim.cli`) is a thin layer over these functions; each can be used and
-tested on its own.
+The CLI (:mod:`wildfire_sim.cli`) is a thin layer over these functions.
 
-A **run directory** (:func:`write_run`) holds:
+A **run directory** (:func:`write_run`):
 
-* ``grid.npz`` - final grid (:meth:`wildfire_sim.grid.Grid.save`);
-* ``arrival_time.npy`` - ``(H, W)`` float64 ignition time of each cell, s; NaN = never burned;
-* ``events.csv`` - one row per ignition, header ``t_s,kind,row,col``;
-* ``summary.json`` - burned cells and area, simulated time, steps, timings, final state counts
-  and ``reached_edge_s`` (when the fire reached the edge of its grid, s; ``null`` if it did not);
-* ``provenance.json`` - :attr:`wildfire_sim.sim.RunResult.provenance`;
-* ``scenario.yaml`` - the resolved scenario (with the seed actually used);
-* ``final.png``, ``arrival.png`` and, optionally, ``fire.gif`` - figures.
+* ``grid.npz``: final grid (:meth:`wildfire_sim.grid.Grid.save`);
+* ``arrival_time.npy``: ``(H, W)`` float64 ignition time, s; NaN where never burned;
+* ``events.csv``: one row per ignition, ``t_s,kind,row,col``;
+* ``summary.json``: burned cells and area, time, steps, timings, state counts and
+  ``reached_edge_s`` (s, ``null`` if the fire stayed inside the grid);
+* ``provenance.json``: :attr:`wildfire_sim.sim.RunResult.provenance`;
+* ``scenario.yaml``: the resolved scenario with the seed used;
+* ``final.png``, ``arrival.png`` and optionally ``fire.gif``.
 
-An **ensemble directory** (:func:`write_ensemble`) holds:
+An **ensemble directory** (:func:`write_ensemble`):
 
-* ``ensemble.npz`` - compressed ``burn_probability`` ``(H, W)``, ``arrival_times`` ``(n, H, W)``
-  float32 s, ``burned_area_m2`` ``(n,)``, ``seeds`` ``(n,)`` int64, ``reached_edge_s`` ``(n,)``
-  (s; NaN for a run that stayed inside its grid) and ``dx_m`` (cell size, m);
-* ``runs.csv`` - one row per run: index, seed, burned area (m^2, ha), ``reached_edge_s`` (empty
-  if the run stayed inside its grid) and every perturbation;
-* ``summary.json`` - burned-area statistics (mean with 95 % CI, median, min, max, 90th
-  percentile), the number of runs that reached the grid edge and the earliest such time;
-* ``provenance.json`` - resolved config, seeds, git commit, package versions, kernel settings;
-* ``scenario.yaml`` - the resolved scenario (with ``ensemble.n_runs`` / ``base_seed`` used);
-* ``burn_probability.png``, ``burned_area.png`` - figures.
+* ``ensemble.npz``: ``burn_probability`` ``(H, W)``, ``arrival_times`` ``(n, H, W)`` float32 s,
+  ``burned_area_m2`` ``(n,)``, ``seeds`` ``(n,)`` int64, ``reached_edge_s`` ``(n,)`` s (NaN:
+  stayed inside) and ``dx_m``;
+* ``runs.csv``: per run its index, seed, burned area (m^2, ha), ``reached_edge_s`` and
+  perturbation;
+* ``summary.json``: burned-area statistics (mean and 95 % CI, median, min, max, 90th percentile)
+  and the runs that reached the edge;
+* ``provenance.json``, ``scenario.yaml``, ``burn_probability.png``, ``burned_area.png``.
 
-All JSON is strict (NaN and infinities are written as ``null``). Figures are drawn off-screen
-with :mod:`wildfire_sim.viz`; nothing opens a window.
+JSON is strict (NaN and infinities become ``null``).
 """
 
 from __future__ import annotations
@@ -42,7 +38,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
@@ -100,20 +95,6 @@ ENSEMBLE_OUTPUTS: tuple[str, ...] = (
     "burned_area.png",
 )
 """Files an ensemble directory contains."""
-
-# Provenance entries that describe the code and kernel rather than one particular run.
-_SHARED_PROVENANCE_KEYS = (
-    "git_commit",
-    "versions",
-    "rule",
-    "stencil",
-    "arrival_shape",
-    "kernel_correction",
-    "kernel_correction_source",
-    "residence_time_s",
-    "holdover_s",
-    "urban",
-)
 
 
 class OutputDirError(ValueError):
@@ -369,8 +350,7 @@ def burned_area_figure(areas_m2: FloatArray) -> Figure:
     Args:
         areas_m2: ``(n,)`` burned area of each run, m^2 (n >= 1).
     """
-    fig = Figure(figsize=(10.0, 4.0), dpi=100.0, layout="constrained")
-    FigureCanvasAgg(fig)
+    fig = viz.new_figure(10.0, 4.0)
     _burned_area_panels(areas_m2, fig)
     return fig
 

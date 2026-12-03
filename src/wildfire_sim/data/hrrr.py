@@ -1,36 +1,22 @@
 """Hourly weather at a point from the HRRR analysis (WP 2.4 follow-up, docs/plan.md section 13).
 
-The High-Resolution Rapid Refresh (HRRR; Dowell et al. 2022) is NOAA's 3 km hourly model of the
-contiguous US; its hourly *analysis* (forecast hour 0, ``wrfsfcf00``) is the best estimate of
-each hour's weather. The plan uses it for both validation fires because its archive has every
-hour of their weather windows, while gridMET's daily means cannot represent winds such as the
-Santa Ana that drove fire B.
+The High-Resolution Rapid Refresh (HRRR; Dowell et al. 2022) is NOAA's hourly 3 km model; its
+analysis (``wrfsfcf00``) covers every hour of both fires, and resolves winds such as the Santa
+Ana that daily gridMET cannot.
 
-**Reading only what is needed.** Each hourly file on NOAA's AWS archive is about 130 MB, but a
-published index (``.idx``) gives each field's byte offset, so only five fields are downloaded
-by HTTP byte range, 1-2 MB each: 2 m temperature (``TMP``) and relative humidity (``RH``), the
-10 m wind components (``UGRD``, ``VGRD``) and total cloud cover (``TCDC``). They are decoded with
-the GRIB2 driver of the GDAL that ``rasterio`` ships (no further dependency) and sampled at the
-grid centroid by bilinear interpolation on the 3 km grid.
+Each 130 MB hourly file on NOAA's public AWS archive has an ``.idx`` of byte offsets, so only
+five fields are fetched by HTTP range (1-2 MB each): ``TMP`` and ``RH`` at 2 m, ``UGRD`` and
+``VGRD`` at 10 m, and ``TCDC``. They are decoded by rasterio's GDAL GRIB2 driver and sampled
+bilinearly at the grid centroid. The winds are grid-relative (flag table 3.3, bit 5), about 14
+deg off true north at 120 W, and are rotated by ``n (lon - LoV)`` with the projection read from
+each file's header (:func:`lambert_from_grib`). Values are cached as ``hrrr-<key>/hourly.csv``
+with a manifest (URLs, byte ranges, SHA-256).
 
-**Winds are grid-relative.** The HRRR's Lambert conformal grid is centred on 97.5 W, and its
-GRIB2 files flag the wind components as relative to the grid's axes (flag table 3.3, bit 5), so
-at 120 W they are about 14 deg off true north. They are rotated by the standard formula for a
-Lambert grid: the angle ``n (lon - LoV)``, with ``n`` the cone constant from the standard
-parallels; the projection parameters and the flag are read from each file's own header
-(:func:`lambert_from_grib`), not assumed.
-
-Each region's hourly values are cached as ``hrrr-<key>/hourly.csv`` with a manifest (URLs, byte
-ranges, SHA-256). The archive is public; no account is needed.
-
-**Wind on the native grid (WP 3.4).** The same UGRD and VGRD messages also give the wind on every
-HRRR node of a small window around a fire grid (:func:`fetch_hrrr_wind_field`): the nodes
-covering the grid's cell centres plus one node of margin on every side, each node's components
-rotated to earth-relative at that node's own longitude (the rotation angle ``n (lon - LoV)``
-changes by about 0.02 deg per km east-west), and each cell centre's fractional position in the
-window, so that the run can interpolate with numpy alone (:mod:`wildfire_sim.wind_field`). It is
-cached beside the point values as ``hrrr-<key>/wind-<grid key>.npz`` with its own manifest
-``wind-<grid key>.json``. When neither is cached yet, both are made from one download.
+**Wind field (WP 3.4).** :func:`fetch_hrrr_wind_field` keeps the wind on every HRRR node around a
+fire grid (one node of margin), each rotated at its own longitude, with each cell centre's
+fractional position among them, so runs interpolate with NumPy alone
+(:mod:`wildfire_sim.wind_field`). It is cached as ``hrrr-<key>/wind-<grid key>.npz`` and
+``.json``; with nothing cached, one download serves both.
 
 References:
     Dowell, D. C. et al. (2022). The High-Resolution Rapid Refresh (HRRR): an hourly updating
@@ -44,7 +30,6 @@ from __future__ import annotations
 import contextlib
 import csv
 import datetime as dt
-import hashlib
 import json
 import math
 import time
@@ -58,6 +43,7 @@ from typing import Any
 
 import numpy as np
 
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, optional_import
 from wildfire_sim.data.terrain import TargetGrid
 
@@ -341,14 +327,6 @@ def _decode_once(decode: Callable[[bytes], Field]) -> Callable[[bytes], Field]:
     return wrapped
 
 
-def fetch_hour(
-    t: dt.datetime, lat: float, lon: float, get: Get, decode: Callable[[bytes], Field]
-) -> tuple[HrrrHour, dict[str, Any]]:
-    """Download and sample one analysis hour; also returns its provenance (URL, byte ranges)."""
-    messages, provenance = download_messages(t, get)
-    return hour_values(messages, t, lat, lon, decode), provenance
-
-
 _COLUMNS = ("time_utc", "temperature_c", "relative_humidity", "wind_speed", "wind_from_deg", "cloud_fraction")
 
 
@@ -369,11 +347,10 @@ class HrrrSeries:
 
 def hrrr_cache_key(lat: float, lon: float, start: dt.datetime, n_hours: int) -> str:
     """``hrrr-`` + 16 hex digits identifying a (point, hours) request."""
-    canon = json.dumps(
+    return request_key(
         {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "start": start.astimezone(dt.UTC).isoformat(), "n": n_hours},
-        sort_keys=True,
+        "hrrr-",
     )
-    return "hrrr-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def _write(path: Path, hours: Sequence[HrrrHour]) -> None:
@@ -422,11 +399,9 @@ def fetch_hrrr_point(
     """
     start = _check_start(start_utc, n_hours)
     directory = Path(cache_root) / hrrr_cache_key(lat, lon, start, n_hours)
-    data, manifest_path = directory / "hourly.csv", directory / "manifest.json"
-    if data.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(data.read_bytes()).hexdigest() != manifest["sha256"]["hourly.csv"]:
-            raise ValueError(f"{directory}: hourly.csv does not match its manifest hash; delete the directory")
+    data = directory / "hourly.csv"
+    manifest = verified_manifest(directory, data.name)
+    if manifest is not None:
         return HrrrSeries(_read(data), directory, manifest)
 
     fetch = urllib_get if get is None else get
@@ -469,12 +444,12 @@ def fetch_hrrr_point(
         "n_hours": n_hours,
         "fields": FIELDS,
         "sampling": "bilinear at the point; 10 m wind rotated from grid-relative to true north",
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "files": {t.isoformat(): p for t, (_, p, _) in zip(times, results, strict=True)},
-        "sha256": {"hourly.csv": hashlib.sha256(data.read_bytes()).hexdigest()},
+        "sha256": {"hourly.csv": sha256_file(data)},
         "attribution": "NOAA High-Resolution Rapid Refresh (HRRR), NOAA Open Data Dissemination program",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return HrrrSeries(hours, directory, manifest)
 
 
@@ -661,11 +636,9 @@ class HrrrWindField:
 def wind_grid_key(target: TargetGrid) -> str:
     """16 hex digits identifying a fire grid (CRS, transform, shape) for the wind cache."""
     crs = optional_import("rasterio.crs").CRS.from_user_input(target.crs).to_wkt()
-    canon = json.dumps(
-        {"crs": crs, "transform": [repr(x) for x in _transform_tuple(target.transform)], "shape": list(target.shape)},
-        sort_keys=True,
+    return request_key(
+        {"crs": crs, "transform": [repr(x) for x in _transform_tuple(target.transform)], "shape": list(target.shape)}
     )
-    return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def _write_wind(
@@ -715,17 +688,17 @@ def _write_wind(
         "n_hours": len(times),
         "fields": WIND_FIELDS,
         "processing": "grid-relative u, v rotated to earth-relative at each node's longitude; float32",
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "files": files,
-        "sha256": {data.name: hashlib.sha256(data.read_bytes()).hexdigest()},
+        "sha256": {data.name: sha256_file(data)},
         "attribution": "NOAA High-Resolution Rapid Refresh (HRRR), NOAA Open Data Dissemination program",
     }
-    (directory / f"wind-{key}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / f"wind-{key}.json", manifest)
 
 
 def _read_wind(data: Path, manifest_path: Path) -> HrrrWindField:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if hashlib.sha256(data.read_bytes()).hexdigest() != manifest["sha256"][data.name]:
+    if sha256_file(data) != manifest["sha256"][data.name]:
         raise ValueError(f"{data}: does not match its manifest hash; delete it and {manifest_path.name}")
     window, hrrr_grid = manifest["window"], manifest["hrrr_grid"]
     with np.load(data, allow_pickle=False) as z:

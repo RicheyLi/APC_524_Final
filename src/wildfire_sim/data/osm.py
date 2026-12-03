@@ -1,34 +1,22 @@
 """Roads, water and buildings from OpenStreetMap (docs/plan.md section 3, WP 2.5).
 
-OpenStreetMap features in a bounding box become three things on the simulation grid:
+OpenStreetMap features in a bounding box become, on the grid:
 
-* **Unburnable cells.** Water mapped as polygons (``natural=water``, ``waterway=riverbank``,
-  ``landuse=reservoir``) becomes WATER; motorways and trunk roads, and any road or waterway at
-  least ``unburnable_width_m`` wide, become ROAD (or WATER for a waterway). This is the barrier
-  rule of section 3: a 30 m cell is wider than most roads and streams, so marking every road
-  cell unburnable would create barriers that do not exist.
-* **Breaks.** A narrower road or stream leaves the cell's fuel in place and stores the
-  feature's width in ``Grid.break_width_m`` (m), which the breach model of WP 2.9 reads: a break
-  holds or is crossed depending on the fire's intensity and the width (Wilson 1988). Where
-  several cross one cell, the widest counts.
-* **Asset value.** ``asset_value = buildings in the cell * usd_per_building`` (``costs.yaml``);
-  a building is counted in the cell holding its representative point.
+* **Unburnable cells** (the barrier rule): water polygons become WATER; motorways, trunk roads
+  and any road or waterway at least ``unburnable_width_m`` wide become ROAD or WATER.
+* **Breaks**: narrower roads and streams keep the fuel and store their width (m, the widest
+  where several cross) in ``Grid.break_width_m`` for the breach model (WP 2.9, Wilson 1988).
+* **Asset value**: buildings per cell (at their representative point) times
+  ``usd_per_building`` (``costs.yaml``).
 
-**Widths.** A line feature's width is its ``width`` tag (metres, feet converted), else for a road
-its ``lanes`` tag times the lane width, else the default of its class in ``configs/osm.yaml``.
-Classes without a default (footpaths, cycleways, steps, proposed roads, ...) are ignored.
+A line's width is its ``width`` tag, else ``lanes`` times the lane width, else its class default
+(``configs/osm.yaml``); classes without one are ignored, as are tunnels, culverts, bridges and,
+unless ``include_intermittent``, seasonal water. Polygons fill the cells whose centres they hold;
+lines fill every cell they touch and are made 4-connected (:func:`close_diagonal_gaps`) so no
+stencil move crosses them.
 
-**What is left out.** Features in a tunnel or culvert, or on a bridge, are not surface breaks
-and are ignored. Intermittent streams and ponds are ignored unless ``include_intermittent`` is
-set (they are dry in the fire season). Water polygons fill the cells whose centres they
-contain; lines fill every cell they touch and are then made 4-connected
-(:func:`close_diagonal_gaps`), so no stencil move, knight moves included, crosses a line
-between two of its cells that meet only at a corner.
-
-**Getting the data.** :func:`fetch_osm` queries the Overpass API through ``osmnx`` and caches the
-features as GeoJSON with a SHA-256 manifest under ``data/cache/osm-<key>/``. Rasterizing needs
-``rasterio`` and ``geopandas``; all three are in the ``geo`` extra (``uv sync --extra geo``).
-The classification itself (:func:`classify`) is plain Python.
+:func:`fetch_osm` queries Overpass through ``osmnx`` and caches GeoJSON with a SHA-256 manifest;
+rasterizing needs ``rasterio`` and ``geopandas`` (``geo`` extra); :func:`classify` is plain Python.
 
 Data: (c) OpenStreetMap contributors, available under the Open Database Licence (ODbL).
 
@@ -39,9 +27,6 @@ References:
 
 from __future__ import annotations
 
-import datetime as dt
-import hashlib
-import json
 import math
 import re
 import time
@@ -51,9 +36,10 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, BBox, optional_import
 from wildfire_sim.data.terrain import TargetGrid
 from wildfire_sim.grid import Grid
@@ -92,10 +78,8 @@ FeatureKind = Literal["water", "road_barrier", "water_barrier", "break", "buildi
 # ----------------------------------------------------------------------------- parameters
 
 
-class OsmParams(BaseModel):
+class OsmParams(_Strict):
     """Schema of ``configs/osm.yaml`` (see that file for the meaning and source of each value)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     barrier_highways: list[str]
     barrier_highways_source: Annotated[str, Field(min_length=1)]
@@ -283,8 +267,7 @@ class OsmFeatures:
 
 def osm_cache_key(bbox: BBox) -> str:
     """``osm-`` + 16 hex digits identifying a (bounding box, query) request."""
-    canon = json.dumps({"aoi": bbox.aoi(), "tags": OSM_TAGS, "columns": KEEP_COLUMNS}, sort_keys=True)
-    return "osm-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
+    return request_key({"aoi": bbox.aoi(), "tags": OSM_TAGS, "columns": KEEP_COLUMNS}, "osm-")
 
 
 def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: OsmSource | None = None) -> OsmFeatures:
@@ -299,11 +282,9 @@ def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: Osm
         ImportError: ``geopandas`` (or ``osmnx``, for a download) is not installed.
     """
     directory = Path(cache_root) / osm_cache_key(bbox)
-    path, manifest_path = directory / "features.geojson", directory / "manifest.json"
-    if path.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(path.read_bytes()).hexdigest() != manifest["sha256"]["features.geojson"]:
-            raise ValueError(f"{directory}: features.geojson does not match its manifest hash; delete the directory")
+    path = directory / "features.geojson"
+    manifest = verified_manifest(directory, path.name)
+    if manifest is not None:
         return OsmFeatures(path, manifest)
     gpd = optional_import("geopandas")
     gdf = (osmnx_source if source is None else source)(bbox, OSM_TAGS)
@@ -317,12 +298,12 @@ def fetch_osm(bbox: BBox, *, cache_root: str | Path = DEFAULT_CACHE, source: Osm
         "dataset": "OpenStreetMap",
         "bbox_wgs84": {"west": bbox.west, "south": bbox.south, "east": bbox.east, "north": bbox.north},
         "query_tags": OSM_TAGS,
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "n_features": len(out),
-        "sha256": {"features.geojson": hashlib.sha256(path.read_bytes()).hexdigest()},
+        "sha256": {"features.geojson": sha256_file(path)},
         "attribution": ATTRIBUTION,
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return OsmFeatures(path, manifest)
 
 

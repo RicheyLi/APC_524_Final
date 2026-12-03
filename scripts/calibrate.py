@@ -1,30 +1,17 @@
 """Calibrate the spread rule on fires' early growth with an Optuna study (WP 3.1, WP 3.5).
 
-The objective, the edge rule and the parameters are described in :mod:`wildfire_sim.calibration`
-and docs/calibration.md; defaults come from ``configs/calibration.yaml``. Needs the ``opt``
-extra (optuna), and the ``fast`` extra for the Numba engine.
+Objective, edge rule and parameters: :mod:`wildfire_sim.calibration` and docs/calibration.md;
+defaults: ``configs/calibration.yaml``. Needs the ``opt`` extra (and ``fast`` for Numba).
 
-Two targets:
+* **Regions** (built, with observations cached): each run starts at the recorded ignition and is
+  scored against the daily perimeters (or, if opted in, the final perimeter) and VIIRS
+  detections of the region's window. Several regions are fitted jointly. Writes
+  ``configs/calibrated.yaml`` for fire A alone, else ``configs/calibrated_<regions>.yaml``;
+  ``--leave-one-out`` runs one study per region fitted on the others.
+* ``--synthetic SCENARIO``: a run with known ``--truth`` parameters as the observed fire, a test
+  of the method; writes ``runs/calibration_synthetic.yaml``.
 
-* one or more built regions and their observations (``scripts/download_data.py <region>
-  --observations``): each run starts at the recorded ignition and is scored against the daily
-  perimeters posted by the end of the region's window (or, for a region opted in to
-  ``final_perimeter_target``, its final perimeter) and the VIIRS detections in it. With several
-  regions the spread parameters are shared and fitted jointly: a trial's objective is the mean
-  of the fires' objectives and a run reaching the edge on any fire rejects it. Each region keeps
-  its own window (``regions.<name>.window_hours``, else ``window_hours``); all use one wind
-  input (``--wind``, default the settings' ``wind``). Writes ``configs/calibrated.yaml`` for
-  the role-A region alone (fire A, as before) and ``configs/calibrated_<regions>.yaml``
-  otherwise, so the joint fit and the single-fire fits do not overwrite each other.
-  ``--leave-one-out`` runs one study per region, each fitted on all the other regions (with
-  two regions: fire A alone and fire B alone), for the transfer test of ``scripts/validate.py``.
-  With the observations cached it needs no network.
-* ``--synthetic SCENARIO``: a synthetic "observed" fire, one run of the scenario with the known
-  parameters ``--truth`` (seed ``truth_seed``), with detections sampled from its arrival times
-  at synthetic overpasses. A test of the method; writes ``runs/calibration_synthetic.yaml``.
-  ``--weather`` replaces the scenario's weather (e.g. the committed weather of a committed crop).
-
-Parameters under ``fixed`` in the settings are held at their value, not searched, in both modes.
+Prints the best parameters, the objective terms, the rejected trials and the objective surface.
 
 Usage::
 
@@ -71,6 +58,7 @@ from wildfire_sim.calibration import (
     load_calibration_settings,
     objective_surface,
     observed_target,
+    parse_truth,
     real_fire,
     run_joint_study,
     run_study,
@@ -81,16 +69,6 @@ from wildfire_sim.calibration import (
 from wildfire_sim.config import ScenarioConfig, WeatherConfig, load_scenario, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.data.cache import load_regions
-
-
-def _truth(items: list[str]) -> dict[str, float]:
-    out = {}
-    for item in items:
-        name, sep, value = item.partition("=")
-        if not sep:
-            raise ValueError(f"--truth takes NAME=VALUE, got {item!r}")
-        out[name.strip()] = float(value)
-    return out
 
 
 def _format(ev: Evaluation | JointEvaluation) -> str:
@@ -199,7 +177,7 @@ def _synthetic(
     seeds = settings.seeds(args.seeds)
     footprint = float(settings.footprint_m.value)
     try:
-        truth = _truth(args.truth)
+        truth = parse_truth(args.truth)
     except ValueError as exc:
         ap.error(str(exc))
     base = load_scenario(args.synthetic)

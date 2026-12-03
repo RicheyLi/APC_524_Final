@@ -1,44 +1,19 @@
 """Lattice study (WP 1.4): how well each stencil represents an elliptical fire.
 
-Regenerates the figures and the CSV of ``docs/lattice_study.md`` under ``docs/img/lattice/``.
+Regenerates the figures and CSV of ``docs/lattice_study.md`` under ``docs/img/lattice/``.
 
-For stencils 8 and 16, length-to-breadth ratios LB in {1, 1.5, 3, 6} and head directions
-{0, 22.5, 45} degrees (bearing, clockwise from north), the simulator (:func:`wildfire_sim.sim.run`
-with the shipped front-speed correction, ``arrival_shape = 20``) burns flat uniform fuel with an
-elliptical spread rule
+For stencils 8 and 16, LB in {1, 1.5, 3, 6} and head bearings {0, 22.5, 45} deg, the simulator
+(shipped correction, ``arrival_shape`` 20 and :data:`ALT_SHAPE` 200) burns flat fuel with
+``R(theta) = R_head (1 - e) / (1 - e cos theta)``. The burn's head, back and half-width (largest
+projections of cells with ``arrival_time <= T``) are compared with the analytic ellipse (rear
+focus at the ignition). The *deterministic lattice limit* (all thresholds 1: ``T`` times the
+convex hull of ``R(theta_k) u_k``) is also computed for 8-, 16- and hypothetical 32- and
+48-neighbour stencils.
 
-    R(theta) = R_head (1 - e) / (1 - e cos(theta)),   e = sqrt(LB^2 - 1) / LB,
-
-where theta is the angle between a stencil direction and the head direction. The continuum
-burn from a point at time T is the ellipse with the ignition at its rear focus: head distance
-``R_head T``, back distance ``R_head T (1 - e) / (1 + e)``, half-width ``b = a sqrt(1 - e^2)``
-with ``a = (head + back) / 2``. The simulated distances are the largest projections of burned
-cell centres (``arrival_time <= T``) on the head direction, its opposite and its normal.
-
-The script also computes the *deterministic lattice limit*: with every crossing threshold equal
-to 1 the burn at large T is ``T`` times the convex hull of the link points ``R(theta_k) u_k``
-(``u_k`` the unit vector of stencil direction k), so its head, back and half-width are support
-functions of that polygon. That is computed for 8, 16 and hypothetical 32- and 48-neighbour
-stencils (all primitive offsets with ``max(|dr|, |dc|) <= 3`` or ``4``), which the simulator
-does not have.
-
-Every simulated case is run at the default ``arrival_shape = 20`` and again at
-:data:`ALT_SHAPE` (200), each with its shipped correction, and the uncorrected head speed of an
-axis-aligned ellipse is printed by LB (the kernel-noise speed-up that the correction assumes).
-
-Outputs (``docs/img/lattice/``; ``_shape200`` files for the alternative shape):
-
-* ``ellipse_errors.csv``: simulated head / flank / back distances and relative errors.
-* ``ellipse_errors.png``: relative error of head, flank and back distance against LB.
-* ``outline_stencil8.png``, ``outline_stencil16.png``: burned cells over the analytic ellipse.
-* ``hull_limit.png``: worst-case deterministic-limit error over head directions vs LB.
-* ``isotropic_profile.png``: front speed / R against direction with no wind, after correction.
-
-WP 2.1d adds lattice-fitted rates (``wildfire_sim.spread.ellipse.fit_rates``): ``--fit-tables``
-fits them on a grid of ratios and canonical head bearings and writes
-``configs/lattice_fit_8.csv`` and ``configs/lattice_fit_16.csv``; ``--fitted`` simulates sampled
-and fitted rates at head bearings 0, 13.3, 22.5 and 45 degrees (shape 200), reports the
-largest ratio within 10 % for each, and writes ``fitted_errors.csv`` and ``fitted_limit.png``.
+Outputs (``_shape200`` for the alternative shape): ``ellipse_errors.csv`` and ``.png``,
+``outline_stencil8.png``, ``outline_stencil16.png``, ``hull_limit.png``,
+``isotropic_profile.png``. WP 2.1d: ``--fit-tables`` writes ``configs/lattice_fit_{8,16}.csv``;
+``--fitted`` compares sampled and fitted rates (``fitted_errors.csv``, ``fitted_limit.png``).
 
 Usage::
 
@@ -63,15 +38,16 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 
 from wildfire_sim.config import ScenarioConfig, configs_dir
 from wildfire_sim.grid import Grid, Weather
 from wildfire_sim.sim import run
+from wildfire_sim.spread import ellipse
 from wildfire_sim.spread.base import SpreadOutput
-from wildfire_sim.spread.ellipse import build_fit_table, load_fit_table, save_fit_table
+from wildfire_sim.spread.ellipse import build_fit_table, eccentricity, load_fit_table, save_fit_table
 from wildfire_sim.spread.rothermel import lattice_fit_path
 from wildfire_sim.types import FloatArray, Stencil, StencilSize, get_stencil
+from wildfire_sim.viz import new_figure
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img" / "lattice"
 DX = 30.0  # cell size, m
@@ -87,11 +63,6 @@ HEADS: tuple[float, ...] = (0.0, 22.5, 45.0)
 
 
 # ----------------------------------------------------------------------------- the elliptical rule
-
-
-def eccentricity(lb: float) -> float:
-    """Eccentricity of an ellipse with length-to-breadth ratio ``lb`` (>= 1)."""
-    return math.sqrt(lb * lb - 1.0) / lb
 
 
 class EllipticalRule:
@@ -112,9 +83,7 @@ class EllipticalRule:
 
     def directional_rates(self, stencil: Stencil) -> FloatArray:
         """``(K,)`` rate of spread, m/s, in each stencil direction."""
-        e = eccentricity(self.lb)
-        theta = np.radians(np.asarray(stencil.bearings_deg, dtype=np.float64) - self.head)
-        return self.ros_head * (1.0 - e) / (1.0 - e * np.cos(theta))
+        return ellipse.directional_rates(self.ros_head, self.head, self.lb, stencil.bearings_deg)
 
     def rate_of_spread(self, grid: Grid, weather: Weather, stencil: Stencil) -> SpreadOutput:
         """``(K, H, W)`` rates, m/s; weather is ignored."""
@@ -135,7 +104,7 @@ class Ellipse:
 
     @classmethod
     def of(cls, lb: float, t_s: float, ros_head: float = R_HEAD) -> Ellipse:
-        e = eccentricity(lb)
+        e = float(eccentricity(lb))
         head = ros_head * t_s
         back = head * (1.0 - e) / (1.0 + e)
         a = (head + back) / 2.0
@@ -275,15 +244,9 @@ def hull_errors(bearings_deg: FloatArray, lb: float, heads: FloatArray) -> Float
 # ----------------------------------------------------------------------------- figures
 
 
-def _figure(width: float, height: float) -> Figure:
-    fig = Figure(figsize=(width, height), dpi=100, layout="constrained")
-    FigureCanvasAgg(fig)
-    return fig
-
-
 def plot_errors(results: Sequence[CaseResult], path: Path) -> None:
     """Relative error of head / flank / back distance vs LB, one panel per (stencil, measure)."""
-    fig = _figure(11, 6.5)
+    fig = new_figure(11, 6.5)
     axes = fig.subplots(len(STENCILS), 3, sharex=True, sharey="col", squeeze=False)
     measures = (("head", "head"), ("half_width", "flank half-width"), ("back", "back"))
     markers = {0.0: "o", 22.5: "s", 45.0: "^"}
@@ -311,7 +274,7 @@ def plot_errors(results: Sequence[CaseResult], path: Path) -> None:
 
 def plot_outlines(results: Sequence[CaseResult], stencil: StencilSize, path: Path) -> None:
     """Burned cells at T (last seed) over the analytic ellipse, rows LB, columns head direction."""
-    fig = _figure(10, 12.5)
+    fig = new_figure(10, 12.5)
     axes = fig.subplots(len(LBS), len(HEADS), squeeze=False)
     for i, lb in enumerate(LBS):
         for j, head in enumerate(HEADS):
@@ -331,7 +294,7 @@ def plot_outlines(results: Sequence[CaseResult], stencil: StencilSize, path: Pat
                 interpolation="nearest",
             )
             exact = case.exact
-            e = eccentricity(lb)
+            e = float(eccentricity(lb))
             a = (exact.head + exact.back) / 2
             t = np.linspace(0, 2 * np.pi, 400)
             along = a * np.cos(t) + (exact.head - a)  # centre sits a e ahead of the focus
@@ -383,7 +346,7 @@ def plot_hull_limit(path: Path) -> FloatArray:
             err = hull_errors(bearings, float(lb), heads)
             idx = np.abs(err).argmax(axis=1)
             worst[s, :, i] = err[np.arange(3), idx]
-    fig = _figure(11, 3.6)
+    fig = new_figure(11, 3.6)
     axes = fig.subplots(1, 3, sharey=True)
     for j, label in enumerate(("head", "flank half-width", "back")):
         ax = axes[j]
@@ -419,7 +382,7 @@ def plot_isotropic_profile(path: Path, seeds: Sequence[int]) -> dict[tuple[int, 
     edges = np.linspace(0, 45, 10)
     centres = (edges[:-1] + edges[1:]) / 2
     out: dict[tuple[int, float], tuple[FloatArray, FloatArray]] = {}
-    fig = _figure(6.5, 4.2)
+    fig = new_figure(6.5, 4.2)
     ax = fig.add_subplot()
     bins = list(itertools.pairwise(edges))
     for stencil in STENCILS:
@@ -638,7 +601,7 @@ def fitted_study() -> dict[tuple[StencilSize, str], float]:
                         f"{r.error('back'):+.3f}",
                     ]
                 )
-    fig = _figure(9.0, 3.6)
+    fig = new_figure(9.0, 3.6)
     for i, s in enumerate(STENCILS):
         ax = fig.add_subplot(1, 2, i + 1)
         for kind, style in (("sampled", "--"), ("fitted", "-")):

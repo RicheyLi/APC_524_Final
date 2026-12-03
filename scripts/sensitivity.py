@@ -25,14 +25,11 @@ from __future__ import annotations
 
 import argparse
 import csv
-import math
 import time
 from pathlib import Path
 
 import numpy as np
 from matplotlib.artist import Artist
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 
 from wildfire_sim.config import configs_dir
@@ -45,6 +42,7 @@ from wildfire_sim.sensitivity import (
     run_screening,
     summary_rows,
 )
+from wildfire_sim.viz import new_figure
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img" / "sensitivity"
 OUTPUT_LABELS = {"burned_area_ha": "burned area (ha)", "head_arrival_s": "head arrival time (s)"}
@@ -52,10 +50,6 @@ OUTPUT_UNITS = {"burned_area_ha": "ha", "head_arrival_s": "s"}
 # Okabe & Ito (2008) colour-blind-safe palette, as in wildfire_sim.viz.
 BAR_COLOUR = "#0072B2"  # blue
 SEED_COLOUR = "#000000"
-
-
-def _fmt(value: float) -> str:
-    return "nan" if math.isnan(value) else f"{value:.6g}"
 
 
 def write_indices(result: ScreeningResult, path: Path) -> None:
@@ -68,9 +62,9 @@ def write_indices(result: ScreeningResult, path: Path) -> None:
                 [
                     row["output"],
                     row["input"],
-                    _fmt(row["mu"]),
-                    _fmt(row["mu_star"]),
-                    _fmt(row["sigma"]),
+                    format(row["mu"], ".6g"),
+                    format(row["mu_star"], ".6g"),
+                    format(row["sigma"], ".6g"),
                     row["n_valid"],
                     row["rank"],
                     row["n_edge"],
@@ -95,33 +89,30 @@ def write_runs(result: ScreeningResult, path: Path) -> None:
             ]
         )
         for t, j, values, rec in flat_records(result):
-            inputs = [values[n] if isinstance(values[n], bool) else _fmt(float(values[n])) for n in result.input_names]
+            inputs = [
+                values[n] if isinstance(values[n], bool) else format(float(values[n]), ".6g")
+                for n in result.input_names
+            ]
             writer.writerow(
                 [
                     t,
                     j,
                     *inputs,
-                    _fmt(rec.burned_area_ha),
-                    _fmt(rec.head_arrival_s),
-                    _fmt(rec.reached_edge_s),
+                    format(rec.burned_area_ha, ".6g"),
+                    format(rec.head_arrival_s, ".6g"),
+                    format(rec.reached_edge_s, ".6g"),
                     rec.edge_in_window,
-                    _fmt(rec.lb_capped_cell_hours),
+                    format(rec.lb_capped_cell_hours, ".6g"),
                     rec.breaches,
                 ]
             )
-
-
-def _figure(width: float, height: float) -> Figure:
-    fig = Figure(figsize=(width, height), dpi=100, layout="constrained")
-    FigureCanvasAgg(fig)
-    return fig
 
 
 def plot_mu_star(results: list[ScreeningResult], inert: set[str], path: Path) -> None:
     """``mu*`` per input and output: bars for the first run seed, ticks for the other seeds."""
     first = results[0]
     k = len(first.input_names)
-    fig = _figure(11, 0.32 * k + 1.6)
+    fig = new_figure(11, 0.32 * k + 1.6)
     axes = fig.subplots(1, len(OUTPUTS), squeeze=False)[0]
     for ax, out in zip(axes, OUTPUTS, strict=True):
         mu_star = first.indices[out].mu_star
@@ -153,7 +144,7 @@ def plot_mu_sigma(result: ScreeningResult, inert: set[str], path: Path) -> None:
 
     Inputs with ``mu* = 0`` cannot be drawn on log axes and are listed in the panel instead.
     """
-    fig = _figure(11, 5.5)
+    fig = new_figure(11, 5.5)
     axes = fig.subplots(1, len(OUTPUTS), squeeze=False)[0]
     for ax, out in zip(axes, OUTPUTS, strict=True):
         ind = result.indices[out]

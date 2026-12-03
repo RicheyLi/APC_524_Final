@@ -1,24 +1,15 @@
 """Score one model configuration against a built real fire (sweep and diagnosis harness).
 
-Loads the region once, applies the requested changes (spread parameters, weather transforms,
-parameter-file edits, terrain and break switches), runs the fire over the calibration window for
-each ``ros_multiplier`` in ``--multipliers`` and each seed, and writes one JSON record with the
-calibration terms (``1 - J``, normalized arrival error, objective), the burned area, the edge
-time, and a direction diagnostic: the share of the observed cells reached in each of eight
-compass sectors around the ignition, and the centroid offset of the simulated fire from the
-observed one. A run that reaches the grid edge is scored anyway and flagged (unlike the
-calibration, which rejects it), so a sweep can still rank configurations that are too fast.
+Applies the requested changes (spread parameters, weather transforms, parameter-file edits,
+terrain and break switches), runs the calibration window for each ``--multipliers`` value and
+seed, and writes one JSON record: ``1 - J``, normalized arrival error, objective, burned area,
+edge time, the share of observed cells reached per compass sector, and the centroid offset.
+Edge runs are scored and flagged, not rejected, so too-fast settings can still be ranked.
 
-The wind input is ``--wind`` (default: ``wind`` of ``configs/calibration.yaml``):
-``field``, the per-cell HRRR wind field (``wind_field.npz``, WP 3.4) when the region has one,
-with ``--wind-scale`` and ``--wind-dir-offset`` applied to every cell as well; ``centroid``
-(alias ``--no-wind-field``), the single-point wind of ``weather.yaml``, sampled at the grid
-centroid; ``ignition``, the field's wind at the ignition cell, hour by hour, over the whole grid.
-
-The window is the region's calibration window (``window_for`` of the calibration settings)
-unless ``--window-hours`` is given. A region without daily perimeters (fire B) is scored against
-its final perimeter when the settings opt it in (``final_perimeter_target``) or with
-``--final-perimeter``, as the calibration would score it.
+``--wind`` (default from ``configs/calibration.yaml``): ``field`` (per-cell HRRR, with
+``--wind-scale`` and ``--wind-dir-offset``), ``centroid`` (``weather.yaml``'s point wind) or
+``ignition`` (the field at the ignition cell, everywhere). ``--window-hours`` overrides the
+window; ``--final-perimeter`` scores against the final perimeter.
 
 Examples (fire A must be built: ``scripts/download_data.py lake_2024 --observations``):
 

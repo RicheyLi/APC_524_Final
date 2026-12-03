@@ -26,7 +26,7 @@ LAYER_SPECS: dict[str, tuple[type, float | int | bool]] = {
     "aspect": (np.float32, 0.0),
     "land_use": (np.int8, int(LandUse.WILDLAND)),
     "asset_value": (np.float32, 0.0),
-    # suppression
+    # control layers
     "fireline": (np.bool_, False),
     "retardant": (np.float32, 0.0),
     # dynamic state

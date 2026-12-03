@@ -1,64 +1,36 @@
 """Morris screening of the simulator's inputs (WP 3.2, docs/plan.md section 7).
 
-Which inputs drive the burned area and the head arrival time, and therefore where data
-quality matters? This module answers it with the elementary-effects method of Morris (1991),
-in the form of Campolongo, Cariboni & Saltelli (2007), implemented here in NumPy.
-``scripts/sensitivity.py`` runs the study of ``configs/sensitivity.yaml`` and writes the tables
-and figures of ``docs/sensitivity.md``.
+Ranks the inputs that drive the burned area and the head arrival time, with the elementary
+effects of Morris (1991) in the form of Campolongo, Cariboni & Saltelli (2007).
+``scripts/sensitivity.py`` runs the study of ``configs/sensitivity.yaml`` for
+``docs/sensitivity.md``.
 
-**The method.** Each of the ``k`` inputs is mapped to the unit interval, which is cut into a
-grid of ``p`` levels ``{0, 1/(p-1), ..., 1}`` (``p`` even). A *trajectory* is ``k + 1`` points:
-a random base point, then ``k`` steps, each of which changes one input, every input exactly
-once, by ``+-delta`` with ``delta = p / (2 (p - 1))`` (Morris 1991; 2/3 for ``p = 4``). The
-step along input ``i`` gives one *elementary effect*
+**Method.** Each of ``k`` inputs is mapped to ``p`` levels on [0, 1] (``p`` even). A trajectory
+(:func:`morris_design`) is a random base point and ``k`` steps of ``+-delta``,
+``delta = p / (2 (p - 1))``, one per input, each giving one elementary effect
 
 .. math::
 
-    EE_i = \\frac{y(x + \\Delta e_i) - y(x)}{\\Delta}
+    EE_i = \\frac{y(x + \\Delta e_i) - y(x)}{\\Delta}.
 
-and ``r`` independent trajectories give ``r`` effects per input (``r (k + 1)`` model runs).
-Their statistics are ``mu`` (the mean), ``mu*`` (the mean absolute value, which does not let
-effects of opposite sign cancel; Campolongo et al. 2007) and ``sigma`` (the standard deviation,
-``ddof = 1``): a large ``mu*`` marks an influential input, a large ``sigma`` one whose effect
-depends on where in the input space it is taken (a nonlinearity or an interaction). Inputs
-are ranked by ``mu*``. Points are built from the orientation matrix of Morris (1991)
-(:func:`morris_design`), in integer level units so the grid is exact.
+``r`` trajectories (``r (k + 1)`` runs) give per input ``mu``, ``mu*`` (mean absolute effect,
+the ranking) and ``sigma`` (``ddof = 1``; large for nonlinear or interacting inputs). A discrete
+input with ``L <= p`` levels splits [0, 1] into ``L`` bins; since ``delta > 1/2``, every step
+changes its level.
 
-**Discrete inputs.** An input with ``L`` listed levels (the stencil, ``L = 2``; the kernel
-shape) takes level ``floor(j L / (p - 1))`` (capped at ``L - 1``) at grid index ``j``: the unit
-interval is cut into ``L`` equal bins. With ``L <= p``
-every level is used, and since ``delta > 1/2`` is wider than a bin, every Morris step moves the
-input to another level, so each of its elementary effects is a real change of level divided by
-``delta``, on the same footing as the continuous inputs. A two-level input always changes
-between its two values.
+**Inputs and outputs** (:class:`SensitivityStudy`). An input applies to a whole run: weather
+factors and offsets (:func:`wildfire_sim.ensemble.perturb_config`), fuel moistures, a rate
+multiplier, the kernel shape, the stencil, a rule keyword, a break-width scale, or a cited value
+in ``configs/`` (through a temporary copy selected with ``WILDFIRE_SIM_CONFIGS``). Outputs
+(:func:`run_outputs`) are ``burned_area_ha`` after ``window_s`` and ``head_arrival_s``, the first
+arrival at ``head_distance_m`` from the ignition. That distance must be shorter than the
+distance to the grid's edge band, so the edge cannot affect it; a NaN arrival drops its effects
+(``MorrisIndices.n_valid``), and a run reaching the edge band in the window has a lower-bound
+area and is flagged (``RunRecord.edge_in_window``).
 
-**Inputs and outputs** (:class:`SensitivityStudy`, ``configs/sensitivity.yaml``). An input is
-applied to a whole run: a factor or offset on every point of the weather series (wind speed
-and direction through :func:`wildfire_sim.ensemble.perturb_config`), a value for a fuel
-moisture, a rate multiplier (:class:`wildfire_sim.ensemble.ScaledRateRule`), the kernel shape,
-the stencil, a spread-rule keyword argument, a scale on the break widths of the grid, or a value
-in one of the cited parameter files of ``configs/`` (through a temporary copy selected with
-``WILDFIRE_SIM_CONFIGS``, the override :func:`wildfire_sim.config.configs_dir` documents). Each
-run gives (:func:`run_outputs`):
-
-* ``burned_area_ha``: cells ignited by ``window_s`` after the ignition, ha;
-* ``head_arrival_s``: time after the ignition at which the fire first ignites a cell whose
-  centre is at least ``head_distance_m`` from the ignition cell's centre, s; the first cell to
-  get that far is reached by the fastest part of the front, its head. NaN if no cell gets that
-  far within the run, and an elementary effect touching such a run is left out of the
-  statistics and counted (``MorrisIndices.n_valid``), never filled in.
-
-``head_distance_m`` must be shorter than the distance from the ignition to the grid's edge band
-(:func:`wildfire_sim.sim.edge_band_mask` for the 16-neighbour stencil), so the head arrival
-time is never affected by the grid edge. The burned area is: a run whose fire reaches the edge
-band within the window (``provenance["reached_edge_s"]``) has a lower bound for its area, and
-is flagged (``RunRecord.edge_in_window``).
-
-**Random numbers.** The trajectories come from a ``numpy.random.Generator`` passed in by the
-caller. Every run of one screening uses the same run seed: common random numbers, so two runs
-that differ in one input see the same kernel thresholds and breach draws wherever the input
-leaves them alone (changing the stencil or the kernel shape changes the thresholds themselves).
-An input the model does not read therefore has elementary effects of exactly 0.
+**Random numbers.** Trajectories use the caller's ``numpy.random.Generator``; every run of a
+screening uses the same run seed (common random numbers), so an input the model ignores has
+effects of exactly 0.
 
 References:
     Campolongo, F., Cariboni, J. & Saltelli, A. (2007). An effective screening design for
@@ -86,9 +58,9 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import ScenarioConfig, WeatherConfig, configs_dir, load_yaml
+from wildfire_sim.config import ScenarioConfig, WeatherConfig, _Strict, configs_dir, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.ensemble import ScaledRateRule, perturb_config, perturbed_wind_field
 from wildfire_sim.grid import Grid
@@ -259,7 +231,7 @@ _WEATHER_FIELDS = (
 )
 
 
-class SensitivityInput(BaseModel):
+class SensitivityInput(_Strict):
     """One screened input: what it changes and over which range (``configs/sensitivity.yaml``).
 
     Exactly one of ``range`` (continuous; ``scale`` linear or log) and ``levels`` (discrete) is
@@ -281,8 +253,6 @@ class SensitivityInput(BaseModel):
     * ``break_width_scale``: factor on every ``break_width_m > 0`` of the grid.
     * ``parameter_file``: the value at dotted ``key`` of the parameter file ``file`` in ``configs/``.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     target: InputTarget
     range: tuple[float, float] | None = None
@@ -336,7 +306,7 @@ class SensitivityInput(BaseModel):
         return lo + x * (hi - lo)
 
 
-class SensitivityScenario(BaseModel):
+class SensitivityScenario(_Strict):
     """One landscape and weather on which the inputs are screened.
 
     Attributes:
@@ -349,8 +319,6 @@ class SensitivityScenario(BaseModel):
         head_distance_m: Distance from the ignition cell for the head arrival time, m.
         inputs: Names of the screened inputs (keys of :attr:`SensitivityStudy.inputs`).
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     description: Annotated[str, Field(min_length=1)]
     scenario: ScenarioConfig
@@ -371,7 +339,7 @@ class SensitivityScenario(BaseModel):
         return self
 
 
-class SensitivityStudy(BaseModel):
+class SensitivityStudy(_Strict):
     """Schema of ``configs/sensitivity.yaml``: the Morris design, the inputs and the scenarios.
 
     Attributes:
@@ -383,8 +351,6 @@ class SensitivityStudy(BaseModel):
         inputs: Input name -> definition.
         scenarios: Scenario name -> definition.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     levels: Annotated[int, Field(ge=2)] = 4
     trajectories: Annotated[int, Field(ge=2)]

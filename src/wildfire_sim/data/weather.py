@@ -1,68 +1,32 @@
 """Hourly weather for a site and a time window (docs/plan.md section 3, WP 2.4).
 
-The simulator takes one spatially uniform :class:`~wildfire_sim.grid.Weather` per hour
-(``WeatherConfig``, one point per hour, aligned with ``ScenarioConfig.start_time_utc``, WP 1.14).
-This module builds it for the centroid of the study area.
+Builds the spatially uniform hourly :class:`~wildfire_sim.config.WeatherConfig` for the centroid
+of a study area. Both validation fires use the HRRR analysis (:func:`hourly_from_hrrr`,
+:mod:`wildfire_sim.data.hrrr`); gridMET (Abatzoglou 2013, daily, about 4 km) is the alternative
+and always supplies the 100-h moisture. :func:`fetch_gridmet` reads gridMET at a point through
+the University of Idaho THREDDS service, unpacks it with each variable's ``scale_factor`` and
+``add_offset``, and caches it with a SHA-256 manifest.
 
-**Source.** The plan uses an hourly analysis (HRRR) if its archive covers both validation fires
-and disaggregated gridMET for both otherwise (section 13). The HRRR archive misses 2-14 of the
-24 analysis hours on every day of the 2016 Chimney Fire (checked with
-:func:`hrrr_missing_hours`), fire A when this module was written, so it implements gridMET
-(Abatzoglou 2013), a 1/24 degree (about 4 km) daily dataset. Fire A is now the 2024 Lake Fire
-and fire B the 2020 Silverado Fire, which HRRR covers completely, so both now use HRRR
-(``source="hrrr"``, :mod:`wildfire_sim.data.hrrr`, :func:`hourly_from_hrrr`); gridMET remains
-the alternative and supplies the 100-h moisture in either case. :func:`fetch_gridmet` reads
-gridMET at a point through the THREDDS NetCDF Subset Service of the University of Idaho and
-caches it with a SHA-256 manifest. The service returns the packed integers stored in the
-files, so the client applies each variable's ``scale_factor`` and ``add_offset`` from the
-dataset's attributes.
+:func:`disaggregate` turns gridMET days into hours in local solar time (UTC + longitude / 15 h),
+with sunrise and sunset from FAO-56 (Allen et al. 1998, eqs. 21-25, 34):
 
-**From days to hours** (:func:`disaggregate`). Hours are placed in local solar time, UTC +
-longitude / 15 h (the equation of time, at most 16 minutes, is neglected), and an hour belongs to
-the gridMET day of its local solar date. Sunrise and sunset come from the FAO-56 solar formulas
-(Allen et al. 1998, eqs. 21-25 and 34).
+* temperature: Parton & Logan (1981), a sine from the minimum at sunrise + c to sunset, peaking
+  a h after solar noon, then ``T = Tmin' + (T_sunset - Tmin') exp(-b n / Z)`` towards the next
+  minimum (``n`` h since sunset, ``Z`` the night length);
+* relative humidity: ``RH = RHmax - (RHmax - RHmin) f`` where ``T = Tmin + (Tmax - Tmin) f``, the
+  same night decay; both extremes are gridMET's, paired as in FARSITE (Finney 1998). A constant
+  vapour pressure could not honour both;
+* wind speed: ``v_mean + A cos(2 pi (t - t_peak) / 24 h)``, ``A`` and ``t_peak`` from Dai & Deser
+  (1999), ``A <= v_mean``, so the day's mean is kept exactly;
+* wind direction (blowing from) and 100-h moisture: the daily value, held all day;
+* cloudiness: relative sunshine from the Angstrom formula (FAO-56 eq. 35) mapped to the NFDRS
+  state-of-weather code (Deeming et al. 1977), daylight hours only.
 
-* *Temperature*: Parton & Logan (1981). A sine from the daily minimum, reached at sunrise + c,
-  to sunset, peaking a hours after solar noon (+ c); after sunset an exponential decay towards the
-  next day's minimum, ``T = Tmin' + (T_sunset - Tmin') exp(-b n / Z)`` with ``n`` the hours since
-  sunset and ``Z`` the length of the night. As in the original model the night curve does not
-  quite reach the minimum by the next morning, so the temperature steps down by about
-  ``exp(-b)`` = 11 % of the evening fall at that moment. The day's maximum and minimum are those
-  of gridMET; the model fixes their timing, not a daily mean (gridMET has none).
-* *Relative humidity*: the temperature curve inverted. By day ``RH = RHmax - (RHmax - RHmin) f``
-  where ``T = Tmin + (Tmax - Tmin) f``; after sunset it decays with the same factor as the
-  temperature towards the next day's maximum. So the humidity maximum falls at the temperature
-  minimum and the minimum at the temperature maximum, and both are gridMET's own, the pairing
-  FARSITE uses for its daily weather (Finney 1998). Holding the vapour pressure constant
-  instead (FAO-56 eq. 17) cannot honour both extremes when they disagree: at the Chimney Fire
-  on 13 August 2016 a humid marine night (77 % at 21 deg C) and a dry afternoon (10 % at 40 deg
-  C) average to 18 % in the afternoon, and the afternoon minimum is what drives the 1-h moisture.
-* *Wind speed*: a cosine around gridMET's daily mean, ``v = v_mean + A cos(2 pi (t - t_peak) /
-  24 h)``, with the amplitude ``A`` and the early-afternoon peak of the land climatology of Dai &
-  Deser (1999), ``A`` limited to the daily mean. The 24 hours of a day average to the daily mean
-  exactly.
-* *Wind direction*, *100-h fuel moisture*: gridMET's daily values, held for the day. gridMET's
-  direction is the bearing the wind blows from, as in :class:`~wildfire_sim.grid.Weather`.
-* *Cloudiness* (for the sunshine correction of the 1-h moisture, WP 2.1c): the relative sunshine
-  duration from the Angstrom formula ``Rs = (a_s + b_s n/N) Ra`` (FAO-56 eq. 35) with gridMET's
-  daily radiation ``Rs``, cloud cover ``1 - n/N`` in tenths, mapped to the NFDRS state-of-weather
-  code (0 under 1/10, 1 for 1/10-5/10, 2 for 6/10-9/10, 3 above; Deeming et al. 1977). Daylight
-  hours get the day's code; night hours get none (no sun correction).
-
-The 1-h and 10-h dead fuel moisture are then computed every hour from the temperature,
-humidity and code by :func:`wildfire_sim.spread.moisture.dead_fuel_moisture` (WP 2.1c; 10-h is
-1.28 / 1.03 times 1-h). The 1000-h moisture is not used.
-
-**Live fuel moisture** (:func:`live_fuel_moisture`): the mean of National Fuel Moisture
-Database samples taken near the site around the date, per fuel class, when samples are given;
-otherwise the Scott & Burgan (2005) live moisture scenario the month maps to in
-``configs/weather.yaml`` (a flagged team assumption). The NFMD is now served through the Fire
-Environment Mapping System (FEMS), whose API is not published, so samples are passed in as
-:class:`NfmdSample` records (section 13); the measured samples, with their sources, are in
-``configs/live_fuel_moisture.yaml`` (:func:`load_live_moisture_samples`), and the region build
-passes them in.
-
-All parameters, with sources, are in ``configs/weather.yaml``.
+The 1-h and 10-h dead moistures then follow hourly from
+:func:`wildfire_sim.spread.moisture.dead_fuel_moisture`. Live moisture
+(:func:`live_fuel_moisture`) is the mean of National Fuel Moisture Database samples near the site
+and date when given (``configs/live_fuel_moisture.yaml``), else the Scott & Burgan (2005) scenario
+of the month. Parameters and their sources are in ``configs/weather.yaml``.
 
 References:
     Abatzoglou, J. T. (2013). Development of gridded surface meteorological data for ecological
@@ -85,10 +49,8 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
-import hashlib
 import io
 import itertools
-import json
 import math
 import re
 import urllib.parse
@@ -98,9 +60,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from wildfire_sim.config import CitedValue, WeatherConfig, WeatherPoint, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, WeatherConfig, WeatherPoint, _Strict, configs_dir, load_yaml
+from wildfire_sim.data._manifest import MANIFEST, request_key, sha256_file, utc_now, verified_manifest, write_json
 from wildfire_sim.data.landfire import DEFAULT_CACHE, BBox, UrllibHttp
 from wildfire_sim.spread.moisture import FuelMoistureParams, dead_fuel_moisture, load_fuel_moisture_params
 
@@ -137,38 +100,30 @@ class GetBytes(Protocol):
 # ----------------------------------------------------------------------------- parameters
 
 
-class PartonLogan(BaseModel):
+class PartonLogan(_Strict):
     """Coefficients of the Parton & Logan (1981) diurnal temperature model."""
-
-    model_config = ConfigDict(extra="forbid")
 
     a: CitedValue
     b: CitedValue
     c: CitedValue
 
 
-class LiveScenario(BaseModel):
+class LiveScenario(_Strict):
     """Live herbaceous and woody fuel moisture of one scenario, fractions."""
-
-    model_config = ConfigDict(extra="forbid")
 
     herb: CitedValue
     woody: CitedValue
 
 
-class SeasonalScenario(BaseModel):
+class SeasonalScenario(_Strict):
     """Calendar month (1-12) -> live moisture scenario name."""
-
-    model_config = ConfigDict(extra="forbid")
 
     source: Annotated[str, Field(min_length=1)]
     months: dict[int, str]
 
 
-class WeatherParams(BaseModel):
+class WeatherParams(_Strict):
     """Schema of ``configs/weather.yaml`` (see that file for the meaning and source of each value)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     parton_logan: PartonLogan
     wind_amplitude_m_s: CitedValue
@@ -285,20 +240,16 @@ class NfmdSample:
     moisture: float
 
 
-class LiveMoistureSite(BaseModel):
+class LiveMoistureSite(_Strict):
     """A sampling site of ``configs/live_fuel_moisture.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     lat: Annotated[float, Field(ge=-90, le=90)]
     lon: Annotated[float, Field(ge=-180, le=180)]
     location_source: Annotated[str, Field(min_length=1, description="how the location was obtained")]
 
 
-class LiveMoistureRecord(BaseModel):
+class LiveMoistureRecord(_Strict):
     """One sample of ``configs/live_fuel_moisture.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     site: str
     date: dt.date
@@ -307,10 +258,8 @@ class LiveMoistureRecord(BaseModel):
     source: str
 
 
-class LiveMoistureSamples(BaseModel):
+class LiveMoistureSamples(_Strict):
     """Schema of ``configs/live_fuel_moisture.yaml`` (see that file for the sources)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     sources: dict[str, Annotated[str, Field(min_length=1)]]
     sites: dict[str, LiveMoistureSite]
@@ -800,11 +749,10 @@ class GridmetDaily:
 
 def gridmet_cache_key(lat_deg: float, lon_deg: float, start: dt.date, end: dt.date) -> str:
     """``gridmet-`` + 16 hex digits identifying a (point, date range) request."""
-    canon = json.dumps(
+    return request_key(
         {"lat": f"{lat_deg:.6f}", "lon": f"{lon_deg:.6f}", "start": start.isoformat(), "end": end.isoformat()},
-        sort_keys=True,
+        "gridmet-",
     )
-    return "gridmet-" + hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
 def fetch_gridmet(
@@ -829,11 +777,9 @@ def fetch_gridmet(
     if end < start:
         raise ValueError("end must not be before start")
     directory = Path(cache_root) / gridmet_cache_key(lat_deg, lon_deg, start, end)
-    manifest_path, data_path = directory / "manifest.json", directory / "daily.csv"
-    if manifest_path.exists() and data_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(data_path.read_bytes()).hexdigest() != manifest["sha256"]["daily.csv"]:
-            raise ValueError(f"{directory}: daily.csv does not match its manifest hash; delete the directory")
+    data_path = directory / "daily.csv"
+    manifest = verified_manifest(directory, data_path.name)
+    if manifest is not None:
         return GridmetDaily(_read_daily(data_path), directory, manifest)
 
     client: GetBytes = UrllibHttp() if http is None else http
@@ -857,14 +803,14 @@ def fetch_gridmet(
         "point_wgs84": {"lat": lat_deg, "lon": lon_deg},
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "accessed_utc": utc_now(),
         "source": sources,
-        "sha256": {"daily.csv": hashlib.sha256(data_path.read_bytes()).hexdigest()},
+        "sha256": {"daily.csv": sha256_file(data_path)},
         "attribution": "gridMET, Abatzoglou (2013), Int. J. Climatol. 33, 121-131; Climatology Lab, University of "
         "California Merced",
         "note": "days after the dataset's last permanent slice are provisional and may change",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return GridmetDaily(days, directory, manifest)
 
 

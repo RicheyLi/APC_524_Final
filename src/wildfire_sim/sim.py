@@ -1,72 +1,35 @@
 """The simulator time loop (WP 1.3): turns a scenario and a seed into a burned grid.
 
-The model is described in docs/plan.md section 2. In short:
+The model is docs/plan.md section 2. In brief:
 
-* Every cell-to-neighbour *link* gets one random dimensionless threshold for the whole run
+* Every cell-to-neighbour link gets one random threshold for the whole run
   (:func:`~wildfire_sim.spread.base.draw_crossing_thresholds`).
-* A burning cell accumulates *progress* along each of its links at ``R_link / d`` per second,
-  where ``R_link`` is the harmonic-mean link rate (:func:`~wildfire_sim.spread.base.link_rate_of_spread`)
-  divided by the per-stencil front-speed correction and ``d`` the centre-to-centre distance.
-* A FUEL neighbour ignites when the progress of one of its incoming links reaches the
-  threshold. The arrival time is interpolated inside the step, and a newly lit cell spends the
-  rest of the step spreading (a *cascade* of rounds), so a fast fire is not capped at one cell
-  per step.
-* A cell stays BURNING while it is a *source* (some link into a FUEL neighbour can still
-  complete), still *flaming* (``burn_timer > 0``, set at ignition to the crossing time plus
-  the fuel's residence time) or *dormant* (below); then it becomes BURNED for good.
-* **Dormant sources** (WP 1.10, docs/plan.md section 2.3). A link whose rate is zero *now*
-  (extinction moisture overnight, a full-strength retardant drop) is *stalled*, not dead: the
-  rate can come back. A cell that is neither a source nor flaming but has a stalled link into
-  a FUEL neighbour stays BURNING as a dormant source. It keeps its link progress, has zero
-  ``intensity``, and spreads again from where it stopped when the rate returns. Once it has
-  been dormant without a break for its fuel's holdover time (``configs/holdover.yaml``) it
-  becomes BURNED. A link blocked by barrier geometry is not stalled, since that cannot end.
-  The dormant clock is counted in whole steps, from the end of the first step that leaves the
-  cell dormant, and restarts whenever the cell is a source again.
+* A burning cell accumulates progress along each link at ``R_link / d`` per second: the
+  harmonic-mean link rate (:func:`~wildfire_sim.spread.base.link_rate_of_spread`) divided by the
+  stencil's front-speed correction, over the centre-to-centre distance ``d``.
+* A FUEL neighbour ignites when an incoming link's progress reaches its threshold. Rates are
+  constant within a step, so in-step arrivals are exact shortest-path times (label correction)
+  and do not depend on ``dt`` while the rates are constant over each step.
+* A cell stays BURNING while it is a source, still flaming (``burn_timer > 0``) or dormant: its
+  link into a FUEL neighbour has stalled at zero rate (extinction moisture overnight, retardant)
+  and may resume, so its progress is kept (WP 1.10, section 2.3). A cell dormant for its fuel's
+  holdover time (``configs/holdover.yaml``), counted in whole steps since the first step that
+  left it dormant, becomes BURNED. Links blocked by barrier geometry never stall.
 
-Steps 5-7 of the loop touch only the burning cells (index arrays), never the whole grid; the
-spread rule's output and everything derived from it is cached until the weather changes or a
-hook reports a change.
+Also handled here:
 
-The in-step cascade is exact, not a fixed number of rounds: within one step the link rates are
-constant and a newly lit cell starts at progress 0, so arrival times inside the step are
-shortest-path times, found by label correction (a cell's tentative arrival may still be
-revised downward by a later round before the step commits). Hence, for a given seed, arrival
-times do not depend on ``dt`` beyond floating-point rounding as long as the rates are constant
-over each step.
+* **Urban cells** (WP 1.13, section 2.6): rate and residence time scaled by
+  ``configs/urban.yaml``; with ``ros_factor = 0`` they are made UNBURNABLE.
+* **Front-normal intensity** (WP 1.12, section 2.2): Byram's intensity uses the rate normal to
+  the front, ``R_n = 1 / |grad T|`` from a plane fitted to the arrival times of the cell and its
+  earlier-burned neighbours (:func:`front_normal_rate`), capped at the rule's head intensity and
+  fixed at ignition (:attr:`RunResult.front_intensity`).
+* **Grid edge** (WP 1.11): a fire past the edge is a lower bound, so the first arrival within
+  ``stencil.max_offset`` cells of it is recorded as ``provenance["reached_edge_s"]``.
 
-**Urban cells** (WP 1.13, docs/plan.md section 2.6, :mod:`wildfire_sim.urban`). Urban cells
-burn like wildland cells, scaled: after the spread rule has run, the rate of spread of every
-urban cell is multiplied by ``ros_factor`` in all directions, and its residence time by
-``residence_factor`` (``configs/urban.yaml``). A link between a wildland and an urban cell gets
-the harmonic mean of the two, like any other link. With ``ros_factor = 0`` urban cells are
-made UNBURNABLE at the start of the run and the town holds.
-
-**Front-normal intensity** (WP 1.12, docs/plan.md section 2.2). A spread rule reports the
-fireline intensity of a head fire, but Byram's intensity is heat per unit area times the rate
-at which the front advances *normal to itself*, so flanks and the back are far cooler. When a
-cell ignites, the engine estimates that rate as ``R_n = 1 / |grad T|`` from a least-squares
-plane through the arrival times of the cell and of its stencil neighbours that burned no later
-than it (:func:`front_normal_rate`). The cell's intensity is ``heat_per_area * R_n`` when the
-rule gives ``SpreadOutput.heat_per_area`` and ``intensity * R_n / max_k ros`` otherwise, in
-both cases capped at the rule's head ``intensity``. With fewer than two burned neighbours that
-are not collinear with the cell the plane is undetermined and ``R_n`` is the rate of the link
-that ignited the cell. Initial ignition cells get the head value. The value is fixed at
-ignition, shown in ``grid.intensity`` while the cell flames, and returned for every burned
-cell as :attr:`RunResult.front_intensity`. Arrival times do not depend on any of this.
-
-**Reaching the grid edge** (WP 1.11, docs/plan.md section 2). The model cannot say what
-would have burned beyond the grid, so a fire that reaches the edge is a lower bound from then
-on. A cell within ``stencil.max_offset`` cells of the grid edge has a link that leaves the grid;
-the earliest arrival time at such a cell is recorded as ``provenance["reached_edge_s"]``
-(None if the fire stayed inside) together with an ``"edge"`` event (:func:`first_edge_arrival`).
-The run itself is not changed or stopped.
-
-What does depend on ``dt``: weather is piecewise constant and looked up at the start of each
-step (a breakpoint that is not a multiple of ``dt`` takes effect at the next step start; a
-per-cell wind field, WP 3.4, is looked up the same way and attached to the step's weather);
-hooks act at step starts; the spread rule is evaluated once per step, so a rule that reads
-``grid.state`` sees the state at the step start.
+Weather (with a per-cell wind field, WP 3.4) is piecewise constant and looked up at each step
+start, where hooks act too; the rule's output is cached until either changes. Steps touch only
+the burning cells, never the whole grid.
 """
 
 from __future__ import annotations
@@ -84,11 +47,11 @@ from typing import Annotated, Any
 
 import numpy as np
 import scipy
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from wildfire_sim import __version__
 from wildfire_sim.breaks import BreakState, draw_breach_thresholds
-from wildfire_sim.config import CitedValue, IgnitionConfig, ScenarioConfig, configs_dir, load_yaml
+from wildfire_sim.config import CitedValue, IgnitionConfig, ScenarioConfig, _Strict, configs_dir, load_yaml
 from wildfire_sim.data import build_grid
 from wildfire_sim.grid import Grid, Weather
 from wildfire_sim.spread import make_spread_rule
@@ -117,20 +80,19 @@ _FUEL = int(CellState.FUEL)
 _BURNING = int(CellState.BURNING)
 _BURNED = int(CellState.BURNED)
 _UNBURNABLE = int(CellState.UNBURNABLE)
+_BURNABLE_LAND_USE = [int(lu) for lu in LandUse if lu.burnable]
 
 
 # ----------------------------------------------------------------------------- parameter tables
 
 
-class _FuelModelTable(BaseModel):
+class _FuelModelTable(_Strict):
     """A duration, s, per fuel model with a default: the schema of the per-fuel parameter tables.
 
     Attributes:
         default: Value, s, for fuel models without an entry.
         by_fuel_model: Fuel model number (as in ``Grid.fuel_model``) -> value, s.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     default: CitedValue
     by_fuel_model: dict[int, CitedValue] = Field(default_factory=dict)
@@ -174,10 +136,8 @@ class HoldoverTable(_FuelModelTable):
         return self
 
 
-class KernelCorrectionEntry(BaseModel):
+class KernelCorrectionEntry(_Strict):
     """Front-speed correction (dimensionless) measured for one (stencil, arrival_shape) pair."""
-
-    model_config = ConfigDict(extra="forbid")
 
     stencil: StencilSize
     arrival_shape: Annotated[float, Field(ge=1)]
@@ -186,10 +146,8 @@ class KernelCorrectionEntry(BaseModel):
     note: str = ""
 
 
-class KernelCorrectionTable(BaseModel):
+class KernelCorrectionTable(_Strict):
     """Front-speed corrections (``configs/kernel_correction.yaml``); link rates are divided by them."""
-
-    model_config = ConfigDict(extra="forbid")
 
     entries: list[KernelCorrectionEntry] = Field(default_factory=list)
 
@@ -219,15 +177,13 @@ def load_residence_times(path: str | Path | None = None) -> ResidenceTimeTable:
     return load_yaml(configs_dir() / "residence_time.yaml" if path is None else path, ResidenceTimeTable)
 
 
-class FlameLengthModel(BaseModel):
+class FlameLengthModel(_Strict):
     """Byram's (1959) flame length ``L = coefficient * I ** exponent`` (``configs/flame_length.yaml``).
 
     Attributes:
         coefficient: Flame length, m, at an intensity of 1 kW/m.
         exponent: Dimensionless power of the fireline intensity (kW/m).
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     coefficient: CitedValue
     exponent: CitedValue
@@ -696,14 +652,14 @@ class _FireEngine:
         src = np.unique(sr[inside] * self.w + sc[inside])
         srow, scol = np.divmod(src, self.w)
         grid = self.grid
-        burnable_lu = np.isin(grid.land_use, [int(lu) for lu in LandUse if lu.burnable])
 
         def barrier(r: IntArray, c: IntArray) -> BoolArray:
             ok = (r >= 0) & (r < self.h) & (c >= 0) & (c < self.w)
             out = np.zeros(r.shape, dtype=bool)
             rr, cc = r[ok], c[ok]
+            burnable_lu = np.isin(grid.land_use[rr, cc], _BURNABLE_LAND_USE)  # only the cells read
             unburnable = (grid.state[rr, cc] == _UNBURNABLE) | ~(
-                burnable_lu[rr, cc] & (grid.fuel_model[rr, cc] > 0) & ~grid.fireline[rr, cc]
+                burnable_lu & (grid.fuel_model[rr, cc] > 0) & ~grid.fireline[rr, cc]
             )
             out[ok] = unburnable
             return out
@@ -1085,8 +1041,8 @@ def run(
 ) -> RunResult:
     """Run one simulation of ``config``.
 
-    Random streams: ``SeedSequence(seed).spawn(4)`` gives the spread, perturbation (reserved
-    for WP 1.6), hook and break streams (the first three are those of ``spawn(3)``, so
+    Random streams: ``SeedSequence(seed).spawn(4)`` gives the spread, perturbation (used by
+    ensembles), hook and break streams (the first three are those of ``spawn(3)``, so
     earlier runs keep their draws). The spread stream draws the ``(K, H, W)`` link thresholds
     once; hooks receive a generator on the hook stream, so a hook can never change the fire's
     random draws; the break stream draws one breach threshold per cell

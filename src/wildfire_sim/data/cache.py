@@ -1,52 +1,31 @@
 """Cached study regions: one command from a fire's name to a grid and its weather (WP 2.6).
 
-A region (``configs/regions.yaml``) is one validation fire. :func:`build_region` assembles it:
+:func:`build_region` assembles a region of ``configs/regions.yaml`` (one validation fire):
 
-1. **Perimeter.** The fire's final perimeter from MTBS (Monitoring Trends in Burn Severity), read
-   from the USFS map service and cached (:func:`fetch_mtbs_perimeter`).
-2. **Grid extent.** Every input is downloaded for the perimeter's bounding box (planned in
-   EPSG:5070) plus ``buffer_m`` (at least 3 km) and a 1 km margin. The grid is the LANDFIRE
-   raster's own 30 m lattice cut to the perimeter's bounding box plus ``buffer_m`` and one cell
-   on every side, so the grid size follows the fire (docs/plan.md section 2).
-3. **Fuels** (WP 2.2). LANDFIRE FBFM40 and canopy layers of the region's version, which must
-   predate the fire. The Product Service delivers them in an Albers projection centred on the
-   request (central meridian at the box centre), so grid north is true north to a fraction of
-   a degree across the region. That matters: wind bearings and aspect are measured against grid
-   north, and the simulator takes it to be true north. In EPSG:5070 (central meridian 96 W) grid
-   north is rotated about 14.5 deg at 120 W, so :func:`grid_rotation_deg` is checked and a grid
-   rotated more than :data:`MAX_GRID_ROTATION_DEG` is refused. ``grid_codes`` gives fuel model
-   and land use; canopy cover goes into
-   ``Grid.canopy_cover`` as a fraction. Canopy height, base height and bulk density have no
-   ``Grid`` layer yet (section 13) and are written to ``canopy.npz`` in metres, metres and
-   kg/m^3. LANDFIRE stores canopy cover in percent, height and base height in metres x 10 and
-   bulk density in kg/m^3 x 100, with -9999 for no data (read 0: no canopy).
-4. **Terrain** (WP 2.3). The 3DEP DEM resampled onto the grid; slope, aspect, CRS, transform and
-   centroid.
-5. **Roads, water, buildings** (WP 2.5). OpenStreetMap features with the barrier rule; break
-   widths; asset value from buildings.
-6. **Weather** (WP 2.4). Hourly gridMET at the grid centroid from ``weather_start_utc`` for
-   ``weather_days``, with live moisture from the measured samples near the centroid
-   (``configs/live_fuel_moisture.yaml``) where there are any.
-7. **Wind field** (WP 3.4, regions with ``weather_source: hrrr``). The hourly HRRR 10 m wind on
-   the native 3 km nodes around the grid and each cell's position among them
-   (:func:`wildfire_sim.data.hrrr.fetch_hrrr_wind_field`), written as ``wind_field.npz``
-   (:mod:`wildfire_sim.wind_field`) with the same hours as ``weather.yaml``. For a region built
-   before WP 3.4, :func:`build_wind_field` adds it without rebuilding anything else.
+1. **Perimeter**: the final MTBS perimeter (:func:`fetch_mtbs_perimeter`).
+2. **Extent**: the LANDFIRE 30 m lattice cut to the perimeter's bounding box plus ``buffer_m``,
+   so the grid follows the fire (docs/plan.md section 2); inputs are downloaded with a 1 km
+   margin.
+3. **Fuels** (WP 2.2): LANDFIRE FBFM40 and canopy layers. The simulator takes grid north as true
+   north, so a grid rotated more than :data:`MAX_GRID_ROTATION_DEG` is refused
+   (:func:`grid_rotation_deg`). Canopy cover becomes a fraction; height, base height (m) and bulk
+   density (kg/m^3) go to ``canopy.npz``, LANDFIRE's scaling and -9999 (no canopy) undone.
+4. **Terrain** (WP 2.3): the 3DEP DEM on the grid; slope and aspect.
+5. **Roads, water, buildings** (WP 2.5): OpenStreetMap with the barrier rule and break widths.
+6. **Weather** (WP 2.4): hourly weather at the centroid, live moisture from nearby samples.
+7. **Wind field** (WP 3.4, ``weather_source: hrrr``): the HRRR 10 m wind on its 3 km nodes,
+   ``wind_field.npz``; :func:`build_wind_field` adds it to an older region.
 
-The region directory ``data/cache/<region>/`` then holds ``grid.npz``, ``canopy.npz``,
-``weather.yaml``, ``perimeter.geojson``, ``wind_field.npz`` (HRRR regions) and ``manifest.json``
-(sources, versions, dates, the manifests of every download, the SHA-256 of each file). Every
-download is cached by its own module, so building again reads the caches and reproduces the same files byte for byte
-(:func:`verify_region`). A 5 km x 5 km crop centred on the MTBS point of origin is written to
-``tests/fixtures/`` for offline tests.
-
-Everything here except the region table needs the ``geo`` extra (``uv sync --extra geo``).
+``data/cache/<region>/`` holds ``grid.npz``, ``canopy.npz``, ``weather.yaml``,
+``perimeter.geojson``, ``wind_field.npz`` and ``manifest.json`` (sources and SHA-256 of every
+file). Downloads are cached, so a rebuild reproduces every file byte for byte
+(:func:`verify_region`). A 5 km crop at the point of origin goes to ``tests/fixtures/``.
+Everything but the region table needs the ``geo`` extra.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import math
 import os
@@ -60,9 +39,17 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
-from wildfire_sim.config import WeatherConfig, configs_dir, load_costs, load_yaml
+from wildfire_sim.config import WeatherConfig, _Strict, configs_dir, load_costs, load_yaml
+from wildfire_sim.data._manifest import (
+    MANIFEST,
+    read_json,
+    sha256_file,
+    utc_now,
+    verified_manifest,
+    write_json,
+)
 from wildfire_sim.data.hrrr import HrrrWindField, fetch_hrrr_wind_field, hrrr_cache_key
 from wildfire_sim.data.landfire import (
     DEFAULT_CACHE,
@@ -111,10 +98,8 @@ _FIRE_ID = re.compile(r"^[A-Z]{2}\d{19}$")
 # ----------------------------------------------------------------------------- regions
 
 
-class Region(BaseModel):
+class Region(_Strict):
     """One study region (``configs/regions.yaml``)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     role: Literal["A", "B"]
     description: Annotated[str, Field(min_length=1)]
@@ -154,10 +139,8 @@ class Region(BaseModel):
         return self
 
 
-class Regions(BaseModel):
+class Regions(_Strict):
     """Schema of ``configs/regions.yaml``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     regions: dict[str, Region]
 
@@ -193,15 +176,6 @@ class Perimeter:
         return float(self.properties["latitude"]), float(self.properties["longitude"])
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _read_manifest(directory: Path) -> dict[str, Any] | None:
-    path = directory / "manifest.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-
-
 def write_yaml_lf(model: BaseModel, path: Path) -> None:
     """Write ``model`` as YAML with ``\\n`` line ends on every platform, so its SHA-256 does not
     depend on the machine (``config.dump_yaml`` uses the platform's line ends)."""
@@ -228,11 +202,9 @@ def fetch_mtbs_perimeter(
     if not _FIRE_ID.match(fire_id):
         raise ValueError(f"not an MTBS fire id: {fire_id!r}")
     directory = Path(cache_root) / f"mtbs-{fire_id}"
-    path, manifest_path = directory / "perimeter.geojson", directory / "manifest.json"
-    if path.exists() and manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if _sha256(path) != manifest["sha256"]["perimeter.geojson"]:
-            raise ValueError(f"{directory}: perimeter.geojson does not match its manifest hash; delete the directory")
+    path = directory / "perimeter.geojson"
+    manifest = verified_manifest(directory, path.name)
+    if manifest is not None:
         feature = json.loads(path.read_text(encoding="utf-8"))["features"][0]
         return Perimeter(feature["geometry"], feature["properties"], path, manifest)
     client = UrllibHttp() if http is None else http
@@ -265,11 +237,11 @@ def fetch_mtbs_perimeter(
         "fire_id": fire_id,
         "layer": name,
         "url": url,
-        "accessed_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "sha256": {"perimeter.geojson": _sha256(path)},
+        "accessed_utc": utc_now(),
+        "sha256": {"perimeter.geojson": sha256_file(path)},
         "attribution": "Monitoring Trends in Burn Severity (MTBS), USDA Forest Service and USGS (public domain)",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_json(directory / MANIFEST, manifest)
     return Perimeter(feature["geometry"], feature["properties"], path, manifest)
 
 
@@ -595,17 +567,12 @@ def build_region(
 
     n_hours = math.ceil(duration_s / 3600)
     first_day, last_day = solar_dates_needed(lon, region.weather_start_utc, n_hours)
-    gridmet_dir = root / gridmet_cache_key(lat, lon, first_day, last_day)
-    gridmet_manifest = (
-        json.loads((gridmet_dir / "manifest.json").read_text(encoding="utf-8"))
-        if (gridmet_dir / "manifest.json").exists()
-        else None
-    )
+    gridmet_manifest = read_json(root / gridmet_cache_key(lat, lon, first_day, last_day) / MANIFEST)
     manifest: dict[str, Any] = {
         "region": name,
         "role": region.role,
         "description": region.description,
-        "built_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "built_utc": utc_now(),
         "grid": {
             "crs": str(crs),
             "transform": terrain.metadata["transform"],
@@ -624,7 +591,7 @@ def build_region(
             "days": region.weather_days,
             "live_moisture_samples": {
                 "file": "configs/live_fuel_moisture.yaml",
-                "sha256": _sha256(configs_dir() / "live_fuel_moisture.yaml"),
+                "sha256": sha256_file(configs_dir() / "live_fuel_moisture.yaml"),
             },
         },
         "sources": {
@@ -633,19 +600,19 @@ def build_region(
             "dem": dem.manifest,
             "osm": osm.manifest,
             "gridmet": gridmet_manifest,
-            "hrrr": _read_manifest(root / hrrr_cache_key(lat, lon, region.weather_start_utc, n_hours))
+            "hrrr": read_json(root / hrrr_cache_key(lat, lon, region.weather_start_utc, n_hours) / MANIFEST)
             if region.weather_source == "hrrr"
             else None,
         },
-        "sha256": {f: _sha256(directory / f) for f in OUTPUT_FILES},
+        "sha256": {f: sha256_file(directory / f) for f in OUTPUT_FILES},
     }
     if wind is not None:
         manifest["wind_field"] = wind_field_manifest(wind)
-        manifest["sha256"][WIND_FIELD_FILE] = _sha256(directory / WIND_FIELD_FILE)
+        manifest["sha256"][WIND_FIELD_FILE] = sha256_file(directory / WIND_FIELD_FILE)
     crop_path = None
     if fixtures_dir is not None:
         crop_path = write_crop(name, grid, target, perimeter.origin, weather, Path(fixtures_dir))
-        manifest["crop"] = {"file": crop_path.name, "sha256": _sha256(crop_path)}
+        manifest["crop"] = {"file": crop_path.name, "sha256": sha256_file(crop_path)}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")
     return RegionBuild(directory, grid, manifest, crop_path)
 
@@ -727,7 +694,7 @@ def build_wind_field(
     write_wind_field(wind, region, path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["wind_field"] = wind_field_manifest(wind)
-    manifest["sha256"][WIND_FIELD_FILE] = _sha256(path)
+    manifest["sha256"][WIND_FIELD_FILE] = sha256_file(path)
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")
     return path
 

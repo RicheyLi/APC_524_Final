@@ -2,42 +2,22 @@
 
 Workloads (flat uniform fuel, dx = 30 m, centre ignition, ``record_events=False``):
 
-* ``reference``: 333 x 333 cells (about 10 km square), constant rule 0.2 m/s, dt = 30 s,
-  1440 steps (12 h). The fire reaches the grid edge and goes out after about 1140 steps.
-* ``wind``: the same grid with the Alexandridis rule (ros_base 0.2 m/s) and a 5 m/s west wind.
-* ``small``: 101 x 101 cells, constant rule 0.2 m/s, dt = 30 s, 180 steps (``flat_no_wind``).
+* ``reference``: 333 x 333 cells, constant rule 0.2 m/s, dt = 30 s, 1440 steps (12 h);
+* ``wind``: the same grid, Alexandridis rule (ros_base 0.2 m/s), 5 m/s west wind;
+* ``small``: 101 x 101 cells, constant rule, 180 steps (``flat_no_wind``).
 
-Each (workload, engine, stencil) is run ``--repeats`` times after one warm-up run; min and
-median wall times are printed. The numba engine's JIT compile time is excluded from those
-numbers and reported separately (first call on a tiny grid minus a warm call: compile, or
-load from numba's on-disk cache when it is warm).
+Each case runs ``--repeats`` times after a warm-up; min and median wall times are printed, with
+numba's JIT compile time reported separately.
 
-**Machine-independent regression check.** Absolute times differ between machines, so
-``--check`` compares *normalised* times: each engine's median divided by a calibration loop
-timed in the same process just before. The calibration matches the kind of work each engine
-does, so the ratio is roughly stable across CPUs:
+**Regression check** (``--check``): each median is divided by a calibration loop timed in the
+same process, which mimics the engine's work (:func:`calibrate_numpy`: small-array NumPy calls;
+:func:`calibrate_numba`: a compiled heap sort), so the normalised time is roughly
+machine-independent. It fails when ``normalised / baseline > 1 + tolerance``. Regenerate
+``scripts/bench_baseline.json`` when a change is meant to alter speed.
 
-* ``numpy`` engine: :func:`calibrate_numpy`, a fixed loop of small-array NumPy operations (fancy
-  indexing, divmod, comparisons, ``lexsort`` on ~1000-element arrays) dominated, like the
-  engine, by per-call overhead rather than memory bandwidth;
-* ``numba`` engine: :func:`calibrate_numba`, a compiled binary-heap sort of 200,000 floats
-  (branchy scalar code with indirect loads, like the kernel's Dijkstra cascade).
-
-A slowdown of the code under test raises its normalised time; a slower machine raises both
-numerator and denominator. The numba/numpy ratio was rejected as the check quantity because
-it hides a slowdown of the NumPy engine (the ratio improves) and couples two independent
-engines. The check fails when ``normalised / baseline_normalised > 1 + tolerance`` for any
-entry present in both. Regenerate the baseline (``--json scripts/bench_baseline.json``) when
-a change is meant to alter speed, preferably from the CI job's uploaded ``bench.json``.
-
-**A real fire over a window** (WP 3.1 sizes the calibration study from it). With
-``--region NAME`` (a region built in ``--cache-root``, ignited at its recorded cell and time) or
-``--grid FILE --weather FILE`` (a saved grid and its weather series, ignited at the centre at
-``--ignition-time-s``), the ``"rothermel"`` rule with its default parameters is run for
-``--hours`` after the ignition (16 neighbours, ``--dt`` 60 s) instead of the workloads above.
-The engines' repeats are interleaved, so drift in the machine's speed affects each alike. The
-time of one evaluation of the rule over the whole grid is reported too: it is paid every time
-the hourly weather changes.
+**A real fire** (``--region NAME`` or ``--grid FILE --weather FILE``): the ``"rothermel"`` rule for
+``--hours`` after the ignition (16 neighbours, ``--dt`` 60 s), engines interleaved, plus the time
+of one rule evaluation over the grid, paid at every hourly weather change.
 
 Usage::
 

@@ -1,43 +1,26 @@
 """Maps, burn-probability plots and GIF animations of simulation results.
 
-Everything here uses matplotlib's object-oriented API on an off-screen Agg canvas
-(:class:`matplotlib.figure.Figure` + :class:`~matplotlib.backends.backend_agg.FigureCanvasAgg`).
-No function opens a window, touches matplotlib's global figure manager or changes the
-user's backend, so the module works on headless machines and inside tests. Every plotting
-function accepts an optional ``ax`` to draw on and returns the :class:`~matplotlib.axes.Axes`
-it used; :func:`save_figure` writes it to disk.
+All drawing is off-screen on an Agg canvas (:func:`new_figure`): nothing opens a window or
+touches matplotlib's global state, so it runs headless and in tests. Plot functions take an
+optional ``ax`` and return the :class:`~matplotlib.axes.Axes` used; :func:`save_figure` writes it.
 
-Orientation
------------
-North is up: row 0 of every ``(H, W)`` layer is drawn at the top, column 0 at the left
-(west). Axes show distance from the south-west corner of the grid, in metres for grids
-smaller than 1 km and in kilometres otherwise, with equal aspect so cells are square.
+North is up (row 0 at the top) with equal aspect; axes show distance from the south-west
+corner, in m below 1 km and km above.
 
-Colour choices
---------------
-Categorical maps use the Okabe-Ito palette (Okabe & Ito 2008, "Color Universal Design"),
-whose eight colours stay distinguishable under the common forms of colour-vision deficiency
-(protanopia, deuteranopia, tritanopia). The one mapping, :data:`CATEGORY_COLOURS`, is keyed
-on :class:`DisplayClass`; :data:`STATE_COLOURS` and :data:`LAND_USE_COLOURS` are views of it
-keyed on :class:`~wildfire_sim.types.CellState` and :class:`~wildfire_sim.types.LandUse`.
-Burned cells are black and burning cells vermillion, so burned area also reads correctly in
-greyscale. Continuous quantities use perceptually uniform sequential maps from matplotlib:
-``viridis`` for arrival time and ``cividis`` for burn probability, each with a labelled
-colour bar stating units. On the arrival map firelines are drawn black rather than yellow,
-since yellow is the late end of ``viridis``.
+Categories use the colour-blind-safe Okabe-Ito palette (Okabe & Ito 2008) in one mapping,
+:data:`CATEGORY_COLOURS` (keyed on :class:`DisplayClass`; :data:`STATE_COLOURS` and
+:data:`LAND_USE_COLOURS` are views of it). Burned is black and burning vermillion, so area reads
+in greyscale. Arrival time uses ``viridis`` (with firelines black, not its late-end yellow) and
+burn probability ``cividis``, each with a labelled colour bar.
 
-Results
--------
-The simulator's ``RunResult`` is not imported here; :func:`plot_arrival`,
-:func:`frames_from_arrival` and :func:`animate` accept anything matching the
-:class:`HasArrival` protocol (a ``grid`` and an ``arrival_time`` array).
+Plots of a run accept anything with a ``grid`` and an ``arrival_time`` (:class:`HasArrival`).
 """
 
 from __future__ import annotations
 
 from enum import IntEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import imageio.v3 as iio
 import numpy as np
@@ -65,6 +48,7 @@ __all__ = [
     "animate",
     "classify_grid",
     "frames_from_arrival",
+    "new_figure",
     "plot_arrival",
     "plot_burn_probability",
     "plot_state",
@@ -168,11 +152,15 @@ _CATEGORY_NORM = BoundaryNorm(np.arange(_N_CLASSES + 1) - 0.5, _N_CLASSES)
 # ------------------------------------------------------------------ helpers
 
 
-def _new_axes(figsize: tuple[float, float] = (7.5, 5.5), dpi: float = 100.0) -> Axes:
-    """A fresh Axes on a new off-screen Agg figure (not registered with any global figure manager)."""
-    fig = Figure(figsize=figsize, dpi=dpi, layout="constrained")
+def new_figure(width: float = 7.5, height: float = 5.5, dpi: float = 100.0) -> Figure:
+    """A new off-screen Agg figure (size in inches), not registered with any global figure manager."""
+    fig = Figure(figsize=(width, height), dpi=dpi, layout="constrained")
     FigureCanvasAgg(fig)
-    return fig.add_subplot()
+    return fig
+
+
+def _new_axes() -> Axes:
+    return new_figure().add_subplot()
 
 
 def _parent(ax: Axes) -> Figure | SubFigure:
@@ -524,8 +512,8 @@ def animate(
     t_last = frames[-1][0]
     _, t_unit = _time_unit(t_last)
 
-    fig = Figure(figsize=(7.5, 5.5), dpi=dpi, layout="constrained")
-    canvas = FigureCanvasAgg(fig)
+    fig = new_figure(dpi=dpi)
+    canvas = cast(FigureCanvasAgg, fig.canvas)
     ax = fig.add_subplot()
     extent, _, unit = _extent(result.grid.shape, result.grid.dx)
     image = ax.imshow(
