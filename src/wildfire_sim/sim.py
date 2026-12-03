@@ -80,6 +80,7 @@ _FUEL = int(CellState.FUEL)
 _BURNING = int(CellState.BURNING)
 _BURNED = int(CellState.BURNED)
 _UNBURNABLE = int(CellState.UNBURNABLE)
+_BURNABLE_LAND_USE = [int(lu) for lu in LandUse if lu.burnable]
 
 
 # ----------------------------------------------------------------------------- parameter tables
@@ -651,14 +652,14 @@ class _FireEngine:
         src = np.unique(sr[inside] * self.w + sc[inside])
         srow, scol = np.divmod(src, self.w)
         grid = self.grid
-        burnable_lu = np.isin(grid.land_use, [int(lu) for lu in LandUse if lu.burnable])
 
         def barrier(r: IntArray, c: IntArray) -> BoolArray:
             ok = (r >= 0) & (r < self.h) & (c >= 0) & (c < self.w)
             out = np.zeros(r.shape, dtype=bool)
             rr, cc = r[ok], c[ok]
+            burnable_lu = np.isin(grid.land_use[rr, cc], _BURNABLE_LAND_USE)  # only the cells read
             unburnable = (grid.state[rr, cc] == _UNBURNABLE) | ~(
-                burnable_lu[rr, cc] & (grid.fuel_model[rr, cc] > 0) & ~grid.fireline[rr, cc]
+                burnable_lu & (grid.fuel_model[rr, cc] > 0) & ~grid.fireline[rr, cc]
             )
             out[ok] = unburnable
             return out
