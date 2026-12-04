@@ -625,19 +625,31 @@ def test_weather_change_does_not_rewrite_the_intensity_of_cells_already_burned()
     assert np.nanmax(calm.front_intensity) <= I_HEAD
 
 
-def test_ensemble_rate_multiplier_leaves_intensities_alone() -> None:
-    """``ScaledRateRule`` doubles every rate: the fire is the same one, twice as fast, equally intense.
+def test_ensemble_rate_multiplier_scales_intensities_by_byram() -> None:
+    """``ScaledRateRule`` doubles every rate: the same fire, twice as fast and twice as intense.
 
-    The wrapper stands for uncertainty in the rate, not in the energy release. It drops
-    ``heat_per_area``, so the intensity is the head value times ``R_n / max_k ros``, in which
-    the multiplier cancels.
+    Byram's ``I = H_A R`` with the heat per unit area unchanged, as the Rothermel rule's own
+    ``ros_multiplier`` does. The wrapper keeps ``heat_per_area``, so the front-normal intensity
+    is computed the same way as for the bare rule.
     """
     inner = EllipticalRule(1.5, 22.5, heat=True)
-    plain = run(small_config(duration_s=3600.0), rule=EllipticalRule(1.5, 22.5, heat=False), seed=6)
+    plain = run(small_config(duration_s=3600.0), rule=inner, seed=6)
     doubled = run(small_config(duration_s=1800.0, dt_s=15.0), rule=ScaledRateRule(inner, 2.0), seed=6)
     np.testing.assert_array_equal(doubled.burned_mask, plain.burned_mask)
     np.testing.assert_allclose(doubled.arrival_time, plain.arrival_time / 2.0, rtol=1e-9, equal_nan=True)
-    np.testing.assert_allclose(doubled.front_intensity, plain.front_intensity, rtol=1e-6, equal_nan=True)
+    np.testing.assert_allclose(doubled.front_intensity, 2.0 * plain.front_intensity, rtol=1e-6, equal_nan=True)
+
+
+@pytest.mark.parametrize("stencil_size", [8, 16])
+def test_ensemble_rate_multiplier_of_one_keeps_front_intensities(stencil_size: int) -> None:
+    """A factor of 1 leaves the run bit-identical, front intensities included (fitted lattice
+    rates, head between stencil directions: where ``max_k ros`` differs from the head rate)."""
+    inner = EllipticalRule(1.5, 22.5, heat=True, fitted=True)
+    cfg = small_config(duration_s=1800.0, stencil=stencil_size)
+    plain = run(cfg, rule=inner, seed=6)
+    wrapped = run(cfg, rule=ScaledRateRule(inner, 1.0), seed=6)
+    np.testing.assert_array_equal(wrapped.arrival_time, plain.arrival_time)
+    np.testing.assert_array_equal(wrapped.front_intensity, plain.front_intensity)
 
 
 # ----------------------------------------------------------------------------- flame length (Byram 1959)

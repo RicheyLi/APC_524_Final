@@ -21,7 +21,8 @@ depend on them. In fixed order:
 
 Factors and offsets apply to every weather point and every cell of a wind field
 (:func:`perturbed_wind_field`); the moisture factor to all five fuel moistures. The rate
-multiplier (:class:`ScaledRateRule`) scales ``ros`` only, not intensity. With every sigma 0 run
+multiplier (:class:`ScaledRateRule`) scales ``ros`` and, by Byram's ``I = H_A R``, the
+intensity and flame length with it. With every sigma 0 run
 ``i`` is bit-for-bit ``sim.run(config, seed=seed_i)``.
 """
 
@@ -183,10 +184,13 @@ def jitter_ignition(
 class ScaledRateRule:
     """Spread-rule wrapper multiplying the inner rule's ``ros`` by a constant.
 
-    ``intensity`` and ``flame_length`` are passed through unchanged and ``heat_per_area`` is
-    dropped, so the simulator scales the head intensity by ``R_n / max_k ros`` (WP 1.12). Both
-    rates carry the multiplier, which cancels: a run's intensities do not depend on it.
-    ``name`` is the inner rule's name.
+    The fire's energy follows the rate, as with the Rothermel rule's ``ros_multiplier`` and
+    FARSITE's adjustment factors (Finney 1998): Byram's (1959) head intensity ``I = H_A R`` is
+    multiplied by the same factor, the flame length ``L = a I^n`` by ``multiplier ** n``
+    (``configs/flame_length.yaml``), and ``heat_per_area`` (kJ/m^2) is passed through, so the
+    simulator computes the front-normal intensity as ``H_A R_n`` exactly as for the bare rule
+    (WP 1.12). With a multiplier of 1 the output equals the inner rule's. ``name`` is the inner
+    rule's name.
 
     Args:
         inner: The rule to wrap.
@@ -200,6 +204,7 @@ class ScaledRateRule:
         self.inner = inner
         self.multiplier = multiplier
         self.name = inner.name
+        self.flame_factor = multiplier ** float(sim.load_flame_length_model().exponent.value)
 
     @property
     def lb_capped(self) -> np.ndarray | None:
@@ -211,10 +216,16 @@ class ScaledRateRule:
         return getattr(self.inner, "lb_capped", None)
 
     def rate_of_spread(self, grid: Grid, weather: Weather, stencil: Stencil) -> SpreadOutput:
-        """Inner output with ``ros`` (``(K, H, W)``, m/s) scaled by :attr:`multiplier`; no ``heat_per_area``."""
+        """Inner output with ``ros`` (``(K, H, W)``, m/s) and head ``intensity`` (kW/m) times
+        :attr:`multiplier`, ``flame_length`` (m) times :attr:`flame_factor`, ``heat_per_area`` kept."""
         out = self.inner.rate_of_spread(grid, weather, stencil)
+        if self.multiplier == 1.0:
+            return out
         return SpreadOutput(
-            ros=out.ros * self.multiplier, intensity=out.intensity, flame_length=out.flame_length, heat_per_area=None
+            ros=out.ros * self.multiplier,
+            intensity=out.intensity * self.multiplier,
+            flame_length=out.flame_length * self.flame_factor,
+            heat_per_area=out.heat_per_area,
         )
 
 

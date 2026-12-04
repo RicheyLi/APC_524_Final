@@ -265,17 +265,32 @@ def test_burned_area_varies_more_with_perturbation() -> None:
 # ----------------------------------------------------------------------------- rate multiplier
 
 
-def test_scaled_rate_rule_scales_ros_only() -> None:
+def test_scaled_rate_rule_scales_rate_and_energy_by_byram() -> None:
+    """``I = H_A R`` (Byram 1959): intensity scales with the rate, flame length with its 0.46 power."""
     grid = build_grid(make_config().grid)
-    inner = make_spread_rule("alexandridis", ros_base=0.2)
+    inner = make_spread_rule("rothermel")
     weather = Weather(wind_speed=5.0, wind_direction=270.0)
     base = inner.rate_of_spread(grid, weather, STENCIL_8)
+    assert base.heat_per_area is not None and base.intensity.max() > 0
     scaled = ScaledRateRule(inner, 2.5).rate_of_spread(grid, weather, STENCIL_8)
     scaled.validate(STENCIL_8, grid.shape)
     np.testing.assert_allclose(scaled.ros, 2.5 * base.ros)
-    np.testing.assert_array_equal(scaled.intensity, base.intensity)
-    np.testing.assert_array_equal(scaled.flame_length, base.flame_length)
+    np.testing.assert_allclose(scaled.intensity, 2.5 * base.intensity)
+    np.testing.assert_allclose(scaled.flame_length, 2.5**0.46 * base.flame_length)
+    np.testing.assert_array_equal(scaled.heat_per_area, base.heat_per_area)
     assert ScaledRateRule(inner, 2.5).name == inner.name
+
+
+def test_scaled_rate_rule_of_one_is_the_inner_rule() -> None:
+    """Wrapping must not change the output: before, it dropped ``heat_per_area`` and with it the
+    simulator's intensity formula, so a factor of 1 changed the front intensities."""
+    grid = build_grid(make_config().grid)
+    inner = make_spread_rule("rothermel")
+    weather = Weather(wind_speed=5.0, wind_direction=270.0)
+    base = inner.rate_of_spread(grid, weather, STENCIL_8)
+    same = ScaledRateRule(inner, 1.0).rate_of_spread(grid, weather, STENCIL_8)
+    for field in ("ros", "intensity", "flame_length", "heat_per_area"):
+        np.testing.assert_array_equal(getattr(same, field), getattr(base, field))
 
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, math.inf, math.nan])
