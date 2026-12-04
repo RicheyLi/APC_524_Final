@@ -158,7 +158,6 @@ class CostConfig(_Strict):
     """
 
     usd_per_building: CitedValue
-    usd_per_ha_wildland: CitedValue
 
 
 # ----------------------------------------------------------------------------- ensemble

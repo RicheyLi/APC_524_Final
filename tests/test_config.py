@@ -142,13 +142,13 @@ def test_suppression_section_is_rejected() -> None:
 
 
 def test_costs_hold_only_asset_values() -> None:
-    """The resource, water and retardant rates of the removed strategy search are gone."""
-    assert set(CostConfig.model_fields) == {"usd_per_building", "usd_per_ha_wildland"}
+    """The resource, water and retardant rates of the removed strategy search, and the unused
+    wildland value, are gone."""
+    assert set(CostConfig.model_fields) == {"usd_per_building"}
     with pytest.raises(ValidationError):
         CostConfig.model_validate(
             {
                 "usd_per_building": {"value": 1.0, "source": "s"},
-                "usd_per_ha_wildland": {"value": 0.0, "source": "s"},
                 "crew_usd_per_h": {"value": 1.0, "source": "s"},
             }
         )
