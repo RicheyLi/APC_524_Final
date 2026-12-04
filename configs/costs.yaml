@@ -4,7 +4,3 @@ usd_per_building:
   value: 400000.0
   units: USD/building
   source: "PLACEHOLDER - team assumption; state in README (WP 2.5)"
-usd_per_ha_wildland:
-  value: 0.0
-  units: USD/ha
-  source: "PLACEHOLDER - team decision: whether burned wildland carries a value (open decision)"

@@ -7,6 +7,43 @@ the current directory, and outputs go to `runs/` (git-ignored) unless you pass `
 `uv run wildfire-sim --help` lists the commands, and `uv run wildfire-sim COMMAND --help`
 shows each command's options with their units and defaults.
 
+## Scenario files
+
+A scenario names the grid, the weather, the spread rule and the ignition. Units are SI (m, s,
+m/s); wind direction is the bearing the wind blows *from*, in degrees; moistures are fractions.
+
+```yaml
+name: steady_wind
+grid:                       # or {kind: cached, path: data/cache/<region>/grid.npz}
+  kind: synthetic
+  generator: flat_uniform   # flat_uniform, slope_ramp, with_river, with_town
+  shape: [101, 101]         # rows, columns
+  dx: 30.0                  # cell size, m
+  fuel_model: 1             # Scott & Burgan or Anderson fuel model number
+weather:                    # piecewise constant; the first point is at time_s 0
+  series:
+    - {time_s: 0, wind_speed: 5.0, wind_direction: 270.0, moisture_1h: 0.06}
+spread:
+  rule: alexandridis        # constant, alexandridis or rothermel
+  params: {ros_base: 0.2}   # keyword arguments of the rule
+ignition:
+  center: true              # or cells: [[row, col], ...]; time_s: when they ignite
+dt_s: 30.0                  # time step, s (results do not depend on it)
+duration_s: 7200.0          # simulated time, s
+stencil: 16                 # neighbours: 8 or 16
+engine: numpy               # or numba (needs the fast extra), same results, faster
+seed: 0
+ensemble:                   # optional input perturbations for `wildfire-sim ensemble`
+  wind_speed_sigma_frac: 0.15
+  wind_direction_sigma_deg: 15
+  n_runs: 50
+```
+
+The weather points also take `moisture_10h`, `moisture_100h`, `moisture_live_herb`,
+`moisture_live_woody`, `temperature_c` and `relative_humidity`; the ensemble section also takes
+`moisture_sigma_frac`, `ros_multiplier_sigma_frac`, `ignition_jitter_cells` and `base_seed`.
+`wildfire-sim validate` checks a file and reports every mistake.
+
 ## Validate a scenario
 
 ```sh
@@ -106,8 +143,7 @@ the others without saying so.
 
 A spread rule reports the intensity of a head fire. The simulator scales it to the rate at
 which the front actually advanced through each cell, normal to itself, so flanks and the back
-are cooler than the head (see `docs/plan.md` section 2.2 and `docs/lattice_study.md` section 6
-for the accuracy on elongated fires):
+are cooler than the head ([The model](model.md)):
 
 ```python
 from wildfire_sim.sim import flame_length_from_intensity, front_normal_rate
@@ -119,21 +155,21 @@ front_normal_rate(result.arrival_time, stencil, dx)  # m/s, the estimate behind 
 ```
 
 The constant and Alexandridis rules report no intensity, so these are zero for them; the
-Rothermel rule (WP 2.1) fills them in.
+Rothermel rule fills them in.
 
 ## Calibrated parameters
 
 The Rothermel rule takes two calibration factors in `spread.params`: `ros_multiplier` (the
 head rate times this factor; intensity and flame length follow from the adjusted rate) and
-`lb_scale` (the ellipse's elongation, `LB' = 1 + lb_scale (LB - 1)`). Both default to 1, which
-leaves every result unchanged. `scripts/calibrate.py` fits them to a fire's early growth and
-writes `configs/calibrated.yaml`; the committed file is a placeholder with the neutral values.
-See [calibration.md](calibration.md) for the objective, the edge rule and how to run a study.
+`lb_scale` (the ellipse's elongation, `LB' = 1 + lb_scale (LB - 1)`). Both default to 1, the
+published model. The values fitted on two real fires are in `configs/calibrated_joint.yaml`
+(`ros_multiplier` 0.374, `lb_scale` 1.0); see [Results](results.md) for what they mean and
+[Real fires](real_fires.md) for how to fit your own.
 
 ```yaml
 spread:
   rule: rothermel
-  params: {ros_multiplier: 1.0, lb_scale: 1.0}
+  params: {ros_multiplier: 0.374, lb_scale: 1.0}
 ```
 
 ## Towns

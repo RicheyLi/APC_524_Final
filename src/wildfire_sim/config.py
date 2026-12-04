@@ -158,7 +158,6 @@ class CostConfig(_Strict):
     """
 
     usd_per_building: CitedValue
-    usd_per_ha_wildland: CitedValue
 
 
 # ----------------------------------------------------------------------------- ensemble
@@ -247,8 +246,8 @@ class ScenarioConfig(_Strict):
         description=(
             "wall-clock instant of simulated time 0 (WP 1.14): an ISO 8601 datetime with a UTC offset, "
             "for example 2016-08-13T23:00:00Z; stored in UTC. None (default) leaves the run without a "
-            "calendar date. It does not change the simulation; it lets weather series, satellite "
-            "overpasses and aircraft daylight be aligned with simulated seconds"
+            "calendar date. It does not change the simulation; it lets weather series and satellite "
+            "overpasses be aligned with simulated seconds"
         ),
     )
 
