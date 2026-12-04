@@ -660,7 +660,7 @@ def test_flame_length_from_intensity() -> None:
     assert float(flame_length_from_intensity(0.0)) == 0.0
     assert float(flame_length_from_intensity(1000.0)) == pytest.approx(0.0775 * 1000.0**0.46)
     assert float(flame_length_from_intensity(1000.0)) == pytest.approx(1.86, abs=0.01)
-    # 346 kW/m is 100 Btu/(ft s), Byram's 0.45 * 100^0.46 = 3.74 ft = 1.14 m: the 4 ft hand-crew limit
+    # 346 kW/m is 100 Btu/(ft s), and Byram's 0.45 * 100^0.46 = 3.74 ft = 1.14 m
     assert float(flame_length_from_intensity(346.0)) == pytest.approx(1.14, abs=0.01)
     grid = np.array([[0.0, 10.0], [100.0, 10000.0]], dtype=np.float32)
     lengths = flame_length_from_intensity(grid)
@@ -687,10 +687,10 @@ def test_flame_length_model_rejects_non_positive_constants(field: str) -> None:
 
 
 def test_flank_flames_are_shorter_than_head_flames() -> None:
-    """The point of WP 1.12 for crews: on one fire the flank is workable where the head is not.
+    """Front-normal intensity (WP 1.12): on one fire the flank's flames are much shorter than the head's.
 
-    LB 1.5 with a 2000 kW/m head: head flames about 2.5 m, above the 1.2 m (4 ft) hand-crew
-    limit; flank flames, from 0.38 to 0.45 of the head intensity, well under the head's.
+    LB 1.5 with a 2000 kW/m head: head flames about 2.5 m; flank flames, from 0.38 to 0.45 of
+    the head intensity, well under the head's.
     """
     result, ignition = fire(1.5, 90.0)
     scale = 2000.0 / I_HEAD

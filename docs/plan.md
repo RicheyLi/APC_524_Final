@@ -1141,8 +1141,8 @@ Decided after the fourth review:
   where this model predicts 84-94 %. Flame contact (a break holding while the flames are
   shorter than it is wide) was considered and rejected because it overrides the fit where
   Wilson's 3 m breaks were crossed 29-55 % of the time.
-- **Burned wildland has no dollar value** (`usd_per_ha_wildland` = 0), so `asset_loss` counts
-  buildings only.
+- **Burned wildland has no dollar value**, so `asset_loss` counts buildings only (the unused
+  `CostConfig.usd_per_ha_wildland` field was removed after the scope reduction).
 - **A building is worth 400,000 USD,** a team assumption stated in the README.
 - **Residence time:** Anderson (1969), `t_r = 384 / sigma` minutes with `sigma` the
   characteristic surface-area-to-volume ratio in 1/ft, as given in Andrews (2018, section

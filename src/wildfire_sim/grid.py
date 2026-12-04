@@ -64,7 +64,7 @@ class Grid:
         asset_value: Value at risk in the cell, USD. ``float32``.
         fireline: True where a completed control line makes the cell unburnable. ``bool``.
         retardant: Retardant strength in [0, 1]; the spread rate is multiplied by
-            ``1 - retardant``. Decays over time. ``float32``.
+            ``1 - retardant``. Set by the caller (a step hook); the model does not change it. ``float32``.
         state: :class:`~wildfire_sim.types.CellState` code. ``int8``.
         burn_timer: Seconds of residence time remaining for burning cells. ``float32``.
         intensity: Byram fireline intensity of the most recent step, kW/m. ``float32``.

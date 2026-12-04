@@ -19,7 +19,7 @@ unburnable_width_m:
   value: 15.0
   units: m
   source: "Wilson, A. A. G. (1988), Width of firebreak that is necessary to stop grass fires: some field experiments, Can. J. For. Res. 18, 682-687: breach model fitted on breaks 1.5-15 m wide"
-  note: "team choice: wider features lie outside the breach model's data and are treated as full barriers; without trees the model gives under 0.1 % crossing at 15 m up to the 17 MW/m of the experiments. Crossing of wide barriers by spotting is WP 6.1"
+  note: "team choice: wider features lie outside the breach model's data and are treated as full barriers; without trees the model gives under 0.1 % crossing at 15 m up to the 17 MW/m of the experiments. Crossing of wide barriers by spotting is not modelled (spotting is out of scope, docs/plan.md section 2.5)"
 
 lane_width_m:
   value: 3.6

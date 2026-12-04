@@ -208,8 +208,8 @@ def paired_difference_ci(
 ) -> tuple[float, float, float]:
     """Mean of ``a - b`` over paired values and its percentile bootstrap interval.
 
-    Pairs (the same seed under two strategies) are resampled together, so the interval reflects
-    the spread of the differences, not of each strategy's values.
+    Pairs (the same seed under two parameter sets) are resampled together, so the interval
+    reflects the spread of the differences, not of each set's values.
 
     Returns:
         ``(mean difference, lower, upper)``.
