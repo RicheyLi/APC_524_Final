@@ -7,7 +7,13 @@ and the exact commands that produce every table and figure. The design is in `do
 section 7; the code is `wildfire_sim.evaluation` and `scripts/validate.py`; the settings are
 `configs/validation.yaml`; `notebooks/validation.ipynb` displays the outputs.
 
-**Status: both fires validated with both rules; milestone M2 is not met** (section 11). With the
+**Status: both fires validated; milestone M2 is reported** as decision D2 of
+[scope_decision.md](scope_decision.md) sets it (the metrics with their intervals, no pass/fail
+threshold on the overlap; `docs/plan.md` section 9). Its condition that no run reaches the grid
+edge is still not met (4 and 1 of 200 with the joint record, section 11.5). The paragraph
+below is the WP 3.3 result (section 11); the current one is WP 3.5's, after it.
+
+**WP 3.3 (section 11): both fires validated with both rules; M2 not met.** With the
 Rothermel rule calibrated on fire A, the ensemble overlaps fire A's 48.5 h perimeter with a
 Jaccard index of 0.40 and fire B's final perimeter with 0.42; 19 and 24 of 200 runs reach the
 grid edge, and 9 % and 14 % of the VIIRS detections fall inside their observed interval. Both
@@ -20,8 +26,9 @@ or other break (section 11.2). No published simulation of either fire was found 
 fire A and 0.43 on fire B, the runs at the grid edge fall from 19 and 24 to 4 and 1, and fire
 A's burned area falls from 1.79 to 1.33 times the observed; the arrival errors grow. Each fire's
 own fit scores the other fire within 0.003 (fire B) and 0.014 (fire A) of the joint fit, and
-at least as well as the WP 3.1 fit. M2 is still not met, and both fires still burn partly in
-the wrong place.
+at least as well as the WP 3.1 fit. Runs still reach the grid edge (4 and 1), and both fires
+still burn partly in the wrong place. The transfer holds out the fitted multiplier but not the
+shared settings, which were screened on both fires (section 11.5, *Caveats*).
 
 Units: times in s (windows and arrival errors in h where stated), areas in ha, lengths in m;
 overlaps, ratios and the calibration factors are dimensionless.
@@ -544,7 +551,20 @@ on fire B.
   not have (section 3). A fitted multiplier absorbs that too; fire B's overlap is a weaker target
   than fire A's daily perimeter.
 - **Fire B after is in-sample.** Its only out-of-sample numbers are the before and transfer
-  columns.
+  columns. Fire A's before and after are in-sample too (both records were fitted on fire A).
+- **The transfer is out of sample in the multiplier only.** The settings every record shares
+  (the weights 0.75 / 0.25, `lb_scale` held at 1.0, the centroid wind) were adopted in the
+  screening by their Jaccard on both fires ([screening_wp35.md](screening_wp35.md)), so the
+  transfer columns hold out the fitted `ros_multiplier` but not those choices. The adoption rule
+  was fixed before the screening and the choices are few and discrete, but neither fire is a
+  wholly unseen test; a third fire would be.
+- **Calibrated without, validated with input perturbations.** The calibration runs use the
+  region's inputs as they are (`calibration.py`); the validation ensembles perturb the wind
+  speed, direction, moisture and rate in every run (section 4). The factors have median 1, but
+  the spread rate is not linear in them (Rothermel's wind factor grows as `U^B` with `B` about
+  1.3-1.6 for these fuels), so the ensemble is spread around the calibrated fire rather than
+  centred on it. This is part of why the ensembles score below the screening (above); its effect
+  on the fitted multiplier has not been measured.
 - **One parameter, two fires.** The joint fit has one free parameter and two targets; a
   sharper test needs a third fire.
 - **The arrival error rose** on both fires (above).
@@ -555,7 +575,7 @@ on fire B.
   along the terrain below the HRRR's 3 km (fire A's day-1 head speed), fire A's day-2
   south-eastern lobe grown in local circulations, fire B's Santa Ana shape drawn rounder than
   its wind by the lattice cap, spotting across breaks (fire B's western and southern lobes) and
-  suppression on both. None of them is touched by a multiplier, and M2 is not met.
+  suppression on both. None of them is touched by a multiplier, and M2's edge condition is not met.
 
 The commands (the calibrations are in `docs/calibration.md`, *Joint calibration of fires A and
 B*; `--wind centroid` is needed for the WP 3.1 record only, which does not record its wind):

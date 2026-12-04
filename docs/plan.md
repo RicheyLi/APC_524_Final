@@ -440,15 +440,19 @@ perimeter (it has no daily perimeters) and its detections (`configs/calibration.
   as the "before".
 - **Results** (200-run ensembles, [validation.md](validation.md) section 11.5):
 
-  | | Fire A, before | Fire A, joint | Fire A, B's fit | Fire B, before | Fire B, joint | Fire B, A's fit |
+  | | Fire A, before (in-sample) | Fire A, joint (in-sample) | Fire A, B's fit (transfer) | Fire B, before (transfer) | Fire B, joint (in-sample) | Fire B, A's fit (transfer) |
   | --- | --- | --- | --- | --- | --- | --- |
-  | Jaccard, mean over runs | 0.397 | **0.429** | 0.418 | 0.417 | **0.426** (in-sample) | 0.423 |
+  | Jaccard, mean over runs | 0.397 | **0.429** | 0.418 | 0.417 | **0.426** | 0.423 |
   | Runs at the grid edge (of 200) | 19 | 4 | 11 | 24 | 1 | 0 |
   | Burned area / observed | 1.79 | 1.33 | 1.50 | 0.93 | 0.81 | 0.78 |
   | Median VIIRS arrival error, h | 10.1 | 12.7 | 11.7 | 13.5 | 16.0 | 17.2 |
 
   Each fire's own fit, transferred, scores the other fire a little below the joint fit (paired
   differences -0.014 on fire A and -0.003 on fire B) and at least as well as the WP 3.1 fit.
+  The transfer is out of sample in the multiplier only: the shared settings it runs with (the
+  weights 0.75 / 0.25, `lb_scale` held at 1.0, the centroid wind) were adopted in the screening
+  by their Jaccard on both fires, so neither fire is wholly unseen
+  ([validation.md](validation.md) section 11.5, *Caveats*).
   What the calibration cannot reach is explained in [scope_decision.md](scope_decision.md)
   section 5: chiefly the wind of section 4, and fire B's Santa Ana wind beyond what the lattice
   draws (section 2.4).
