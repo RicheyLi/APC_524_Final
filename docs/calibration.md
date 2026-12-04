@@ -385,7 +385,8 @@ between (0.374).** The difference is small against the precision of each fit:
 So the two fires agree on m to within about 15 %, and each fire's own optimum is inside the
 other fire's flat region; the transfer test ([validation.md](validation.md) section 11.5)
 measures what the difference costs: 0.003 in Jaccard on fire B and 0.014 on fire A, against the
-joint fit. The two terms still pull apart as in WP 3.1: along each fire's surface, a slower fire
+joint fit. It holds out the multiplier only: the shared settings (weights, `lb_scale`, wind
+input) were screened on both fires. The two terms still pull apart as in WP 3.1: along each fire's surface, a slower fire
 overlaps better and arrives later (fire A: 1 - J 0.540 and arrival 0.370 at m 0.3, against 0.592
 and 0.235 at 0.448).
 
