@@ -442,10 +442,10 @@ perimeter (it has no daily perimeters) and its detections (`configs/calibration.
 
   | | Fire A, before (in-sample) | Fire A, joint (in-sample) | Fire A, B's fit (transfer) | Fire B, before (transfer) | Fire B, joint (in-sample) | Fire B, A's fit (transfer) |
   | --- | --- | --- | --- | --- | --- | --- |
-  | Jaccard, mean over runs | 0.397 | **0.429** | 0.418 | 0.417 | **0.426** | 0.423 |
-  | Runs at the grid edge (of 200) | 19 | 4 | 11 | 24 | 1 | 0 |
-  | Burned area / observed | 1.79 | 1.33 | 1.50 | 0.93 | 0.81 | 0.78 |
-  | Median VIIRS arrival error, h | 10.1 | 12.7 | 11.7 | 13.5 | 16.0 | 17.2 |
+  | Jaccard, mean over runs | 0.398 | **0.428** | 0.418 | 0.417 | **0.425** | 0.422 |
+  | Runs at the grid edge (of 200) | 20 | 4 | 11 | 27 | 2 | 0 |
+  | Burned area / observed | 1.79 | 1.33 | 1.51 | 0.92 | 0.81 | 0.78 |
+  | Median VIIRS arrival error, h | 10.1 | 12.7 | 11.7 | 13.6 | 16.0 | 17.2 |
 
   Each fire's own fit, transferred, scores the other fire a little below the joint fit (paired
   differences -0.014 on fire A and -0.003 on fire B) and at least as well as the WP 3.1 fit.
@@ -613,8 +613,8 @@ reported with their intervals, without a pass/fail threshold on the overlap. Cal
 recovers the same parameters at every head bearing on synthetic fires (WP 3.1). Both fires are
 calibrated jointly and each alone, with the leave-one-out transfer test, and validated in
 200-run ensembles ([calibration.md](calibration.md), [validation.md](validation.md) section
-11.5): mean Jaccard 0.429 on fire A (48.1 h perimeter) and 0.426 on fire B (final perimeter,
-in-sample); 4 and 1 of 200 runs reach the grid edge and are left out of every metric. The
+11.5): mean Jaccard 0.428 on fire A (48.1 h perimeter) and 0.425 on fire B (final perimeter,
+in-sample); 4 and 2 of 200 runs reach the grid edge and are left out of every metric. The
 remaining deficit and its causes are in [scope_decision.md](scope_decision.md) section 5.
 
 ## 10. Scope decisions
@@ -941,11 +941,12 @@ reduced form of that plan (outcome at the top of [scope_decision.md](scope_decis
 per-fire fitted corrections; the shared settings screened on both fires
 ([screening_wp35.md](screening_wp35.md)); one `ros_multiplier` fitted jointly on both fires
 (0.374, `lb_scale` held at 1.0) and on each alone (0.355, 0.405) for a leave-one-out transfer
-test ([calibration.md](calibration.md)). In 200-run ensembles the mean Jaccard rises from 0.397
-to 0.429 on fire A and from 0.417 to 0.426 on fire B (in-sample), the runs at the grid edge fall
-from 19 and 24 to 4 and 1, and the arrival errors grow by about 2.5 h; each fire's own fit, transferred, scores
+test ([calibration.md](calibration.md)). In 200-run ensembles the mean Jaccard rises from 0.398
+to 0.428 on fire A and from 0.417 to 0.425 on fire B (in-sample), the runs at the grid edge fall
+from 20 and 27 to 4 and 2, and the arrival errors grow by about 2.5 h; each fire's own fit, transferred, scores
 the other 0.003 (fire B) and 0.014 (fire A) below the joint fit and at least as well as the WP 3.1
-fit ([validation.md](validation.md) section 11.5). M2 is reported as decision D2 sets
+fit ([validation.md](validation.md) section 11.5; rerun on 2026-12-04 after the fix of the ensemble's
+rate factor, section 11.6, which moved no Jaccard by more than 0.001). M2 is reported as decision D2 sets
 (section 9); the deficit of scope_decision.md section 5 remains. The design and results are
 summarized in section 5.
 
