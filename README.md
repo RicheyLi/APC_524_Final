@@ -17,7 +17,10 @@ California fires with Monte Carlo ensembles.
 * Ensembles of seeded runs with perturbed inputs, reported as burn-probability maps and metrics with confidence intervals.
 * Optuna calibration of the rate-of-spread multiplier jointly on the 2024 Lake Fire (Santa Barbara County, CA) and the 2020 Silverado Fire (Orange County, CA), with a leave-one-out transfer test between them.
 
-See [docs/plan.md](docs/plan.md) for the model design, the milestones and the work packages.
+The [documentation site](https://richeyli.github.io/APC_524_Final/) covers installation, usage,
+the model, running on real fires and the validation results. For contributors,
+[docs/plan.md](docs/plan.md) holds the full model design, milestones and work packages, and
+`docs/` the study reports (calibration, validation, lattice, sensitivity, performance).
 
 ## Installation
 

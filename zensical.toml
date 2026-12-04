@@ -8,19 +8,29 @@ nav = [
   { "Home" = "index.md" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
-  { "Project plan" = "plan.md" },
-  { "Lattice study" = "lattice_study.md" },
-  { "Sensitivity analysis" = "sensitivity.md" },
-  { "Performance" = "performance.md" },
-  { "Calibration" = "calibration.md" },
-  { "Validation" = "validation.md" },
-  { "Root cause of the fire A mismatch" = "root_cause_fire_a.md" },
-  { "Scope decision" = "scope_decision.md" },
-  { "Screening for the transferable calibration" = "screening_wp35.md" },
-  { "Data" = "data.md" },
-  { "Running on the real fires" = "real_data.md" },
+  { "The model" = "model.md" },
+  { "Real fires" = "real_fires.md" },
+  { "Results" = "results.md" },
   { "API Reference" = "api.md" },
 ]
+
+# Contributor documents (design plan, study reports, work logs) stay in the repository and are
+# linked from the pages above, but are not published on the site.
+exclude_docs = """
+plan.md
+calibration.md
+validation.md
+lattice_study.md
+sensitivity.md
+performance.md
+root_cause_fire_a.md
+scope_decision.md
+screening_wp35.md
+data.md
+real_data.md
+img/lattice/
+img/sensitivity/
+"""
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
