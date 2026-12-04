@@ -948,7 +948,7 @@ class RothermelRule:
        (:class:`~wildfire_sim.spread.ellipse.LatticeFitTable`; 1 for a round fire).
     7. Rates, head intensity and flame length times ``(1 - retardant)``.
 
-    Unlike the ensemble's :class:`wildfire_sim.ensemble.ScaledRateRule`, ``ros_multiplier``
+    Like the ensemble's :class:`wildfire_sim.ensemble.ScaledRateRule`, ``ros_multiplier``
     also raises the intensity. After each :meth:`rate_of_spread`, :attr:`lb_capped` marks the
     ``(H, W)`` cells the lattice cap reduced (``provenance["lb_capped_cell_hours"]``). Cells whose
     fuel model is not in ``configs/fuel_models.csv`` (0, 91-99) do not spread.

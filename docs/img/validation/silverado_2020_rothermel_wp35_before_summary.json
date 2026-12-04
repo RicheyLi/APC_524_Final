@@ -263,7 +263,7 @@
     "dt_s": 60.0
   },
   "edge": {
-    "n_reached": 24,
+    "n_reached": 27,
     "n_runs": 200,
     "m2_no_run_reaches_edge": false,
     "runs": [
@@ -276,8 +276,8 @@
       {
         "run": 31,
         "seed": 7832743270035825959,
-        "reached_edge_s": 164689.24656091206,
-        "hours_after_ignition": 38.93034626692002
+        "reached_edge_s": 162735.84782212254,
+        "hours_after_ignition": 38.38773550614515
       },
       {
         "run": 41,
@@ -288,14 +288,26 @@
       {
         "run": 47,
         "seed": 3337563832906735772,
-        "reached_edge_s": 196417.88524454198,
-        "hours_after_ignition": 47.74385701237277
+        "reached_edge_s": 195009.49914303547,
+        "hours_after_ignition": 47.35263865084319
       },
       {
         "run": 49,
         "seed": 2472025746273735847,
-        "reached_edge_s": 186423.29368798752,
-        "hours_after_ignition": 44.96758157999653
+        "reached_edge_s": 185698.69332984107,
+        "hours_after_ignition": 44.76630370273363
+      },
+      {
+        "run": 63,
+        "seed": 7436721472157388174,
+        "reached_edge_s": 165327.38610027623,
+        "hours_after_ignition": 39.10760725007673
+      },
+      {
+        "run": 72,
+        "seed": 2575254246397751498,
+        "reached_edge_s": 187699.4624948536,
+        "hours_after_ignition": 45.32207291523711
       },
       {
         "run": 73,
@@ -318,14 +330,14 @@
       {
         "run": 85,
         "seed": 8198787493585687136,
-        "reached_edge_s": 138905.17675730083,
-        "hours_after_ignition": 31.768104654805786
+        "reached_edge_s": 138822.43075466785,
+        "hours_after_ignition": 31.7451196540744
       },
       {
         "run": 92,
         "seed": 3912509970009296302,
-        "reached_edge_s": 167528.57547310766,
-        "hours_after_ignition": 39.71904874252991
+        "reached_edge_s": 143996.11913046413,
+        "hours_after_ignition": 33.182255314017816
       },
       {
         "run": 102,
@@ -348,26 +360,26 @@
       {
         "run": 125,
         "seed": 6021291723499865086,
-        "reached_edge_s": 179655.25373123723,
-        "hours_after_ignition": 43.08757048089923
+        "reached_edge_s": 176924.38012253828,
+        "hours_after_ignition": 42.328994478482855
       },
       {
         "run": 134,
         "seed": 8078102857897619198,
-        "reached_edge_s": 136965.7987209876,
-        "hours_after_ignition": 31.22938853360767
+        "reached_edge_s": 135757.47128574798,
+        "hours_after_ignition": 30.89374202381888
       },
       {
         "run": 143,
         "seed": 4673975760069999649,
-        "reached_edge_s": 156963.47680008344,
-        "hours_after_ignition": 36.78429911113429
+        "reached_edge_s": 189723.95677713212,
+        "hours_after_ignition": 45.884432438092254
       },
       {
         "run": 147,
         "seed": 1959303577224729213,
-        "reached_edge_s": 179680.24810859602,
-        "hours_after_ignition": 43.09451336349889
+        "reached_edge_s": 179108.721858901,
+        "hours_after_ignition": 42.93575607191694
       },
       {
         "run": 149,
@@ -378,8 +390,8 @@
       {
         "run": 159,
         "seed": 6884911965323293424,
-        "reached_edge_s": 173192.5804724484,
-        "hours_after_ignition": 41.292383464569
+        "reached_edge_s": 172767.72406425615,
+        "hours_after_ignition": 41.17436779562671
       },
       {
         "run": 162,
@@ -410,6 +422,12 @@
         "seed": 1559533448742934589,
         "reached_edge_s": 186128.50161429157,
         "hours_after_ignition": 44.88569489285877
+      },
+      {
+        "run": 184,
+        "seed": 2903364593558766341,
+        "reached_edge_s": 164342.56096595124,
+        "hours_after_ignition": 38.83404471276423
       }
     ]
   },
@@ -418,7 +436,7 @@
       "metric": "runs_reaching_edge",
       "comparison": "grid edge",
       "statistic": "count",
-      "value": 24,
+      "value": 27,
       "lower": null,
       "upper": null,
       "n_runs": 200,
@@ -429,10 +447,10 @@
       "metric": "jaccard",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.4561191464217128,
+      "value": 0.45924641763956986,
       "lower": null,
       "upper": null,
-      "n_runs": 176,
+      "n_runs": 173,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
     },
@@ -440,10 +458,10 @@
       "metric": "jaccard",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.4174137824518935,
-      "lower": 0.4119800603354621,
-      "upper": 0.4227666421378267,
-      "n_runs": 176,
+      "value": 0.41724517879207934,
+      "lower": 0.4114880196566303,
+      "upper": 0.42273879823147975,
+      "n_runs": 173,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
     },
@@ -451,10 +469,10 @@
       "metric": "sorensen",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.6264860228540862,
+      "value": 0.6294295632158304,
       "lower": null,
       "upper": null,
-      "n_runs": 176,
+      "n_runs": 173,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
     },
@@ -462,10 +480,10 @@
       "metric": "sorensen",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.587985963507224,
-      "lower": 0.5823132030066861,
-      "upper": 0.5934961653194489,
-      "n_runs": 176,
+      "value": 0.5877601822643288,
+      "lower": 0.5817431112797118,
+      "upper": 0.5934469669477768,
+      "n_runs": 173,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
     },
@@ -473,10 +491,10 @@
       "metric": "arrival_inside_fraction",
       "comparison": "192 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.14210464015151517,
-      "lower": 0.13328598484848483,
-      "upper": 0.1512784090909091,
-      "n_runs": 176,
+      "value": 0.14158839113680155,
+      "lower": 0.1327974470134875,
+      "upper": 0.1508015715317919,
+      "n_runs": 173,
       "units": "fraction",
       "note": ""
     },
@@ -484,10 +502,10 @@
       "metric": "arrival_error_median",
       "comparison": "192 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 13.481416123537036,
-      "lower": 12.468034587166924,
-      "upper": 14.52702818695635,
-      "n_runs": 176,
+      "value": 13.579617105590469,
+      "lower": 12.562428660084072,
+      "upper": 14.608362846707532,
+      "n_runs": 173,
       "units": "h",
       "note": ""
     },
@@ -495,10 +513,10 @@
       "metric": "arrival_error_mean",
       "comparison": "192 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 19.92728798002229,
-      "lower": 19.544015517347514,
-      "upper": 20.32632088977341,
-      "n_runs": 176,
+      "value": 19.96890454228239,
+      "lower": 19.581692863808176,
+      "upper": 20.36515887189203,
+      "n_runs": 173,
       "units": "h",
       "note": ""
     },
@@ -506,10 +524,10 @@
       "metric": "burned_area",
       "comparison": "runs inside the grid",
       "statistic": "mean, Student-t interval",
-      "value": 4802.584602272727,
-      "lower": 4684.554576975228,
-      "upper": 4920.614627570227,
-      "n_runs": 176,
+      "value": 4791.698843930636,
+      "lower": 4666.398250596387,
+      "upper": 4916.999437264885,
+      "n_runs": 173,
       "units": "ha",
       "note": ""
     },
@@ -517,21 +535,21 @@
       "metric": "burned_area",
       "comparison": "all runs",
       "statistic": "mean (lower bound)",
-      "value": 5075.9145,
+      "value": 5102.31825,
       "lower": null,
       "upper": null,
       "n_runs": 200,
       "units": "ha",
-      "note": "includes 24 runs cut short at the grid edge: a lower bound"
+      "note": "includes 27 runs cut short at the grid edge: a lower bound"
     },
     {
       "metric": "runs_for_precision",
       "comparison": "burned area, half-width <= 0.05 of the mean",
       "statistic": "count",
-      "value": 45,
+      "value": 50,
       "lower": null,
       "upper": null,
-      "n_runs": 176,
+      "n_runs": 173,
       "units": "runs",
       "note": "enough"
     },
@@ -539,10 +557,10 @@
       "metric": "lb_capped_cell_hours",
       "comparison": "lattice cap (WP 2.1d)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 4735.241666666667,
-      "lower": 4531.429509943182,
-      "upper": 4938.834988162878,
-      "n_runs": 176,
+      "value": 4732.0209055876685,
+      "lower": 4527.765684007706,
+      "upper": 4934.1144629094415,
+      "n_runs": 173,
       "units": "cell-h",
       "note": ""
     },
@@ -553,7 +571,7 @@
       "value": 1.0,
       "lower": 1.0,
       "upper": 1.0,
-      "n_runs": 176,
+      "n_runs": 173,
       "units": "fraction",
       "note": ""
     },
@@ -561,10 +579,10 @@
       "metric": "breaches",
       "comparison": "breaks (WP 2.9)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 702.0340909090909,
-      "lower": 674.9430397727273,
-      "upper": 729.068465909091,
-      "n_runs": 176,
+      "value": 701.7167630057803,
+      "lower": 672.6413294797687,
+      "upper": 731.5666184971097,
+      "n_runs": 173,
       "units": "breaks",
       "note": ""
     }
@@ -585,9 +603,9 @@
   ],
   "provenance": {
     "package_version": "0.1.0",
-    "command": "scripts/validate.py silverado_2020 --calibrated configs/calibrated.yaml --wind centroid --tag wp35_before --workers 1 --cache-root /home/riche/APC_524_Final/data/cache --out docs/img/validation",
+    "command": "scripts/validate.py silverado_2020 --cache-root data/cache --workers 4 --out /tmp/opencode/val35 --calibrated configs/calibrated.yaml --wind centroid --tag wp35_before",
     "model": {
-      "git_commit": "b77a268cb03be490ff91b0cddfa6c269e801f058",
+      "git_commit": "b254036de8860fd87c2180a0581c66fad9f1628c",
       "versions": {
         "python": "3.12.16",
         "numpy": "2.5.4",

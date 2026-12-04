@@ -1,22 +1,22 @@
 metric,comparison,statistic,value,lower,upper,n_runs,units,note
 runs_reaching_edge,grid edge,count,11,nan,nan,200,runs,"lower bounds on their fires, left out of every other row; milestone M2 requires 0"
-jaccard,observed burned by the window end (48.5 h),consensus mask (burned in >= 0.5 of the runs),0.453985,nan,nan,189,dimensionless,
-jaccard,observed burned by the window end (48.5 h),"mean over runs, bootstrap interval",0.418395,0.410352,0.426304,189,dimensionless,
-sorensen,observed burned by the window end (48.5 h),consensus mask (burned in >= 0.5 of the runs),0.62447,nan,nan,189,dimensionless,
-sorensen,observed burned by the window end (48.5 h),"mean over runs, bootstrap interval",0.58765,0.579363,0.595684,189,dimensionless,
-jaccard,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.31021,nan,nan,189,dimensionless,"includes suppression, which the runs do not have"
-jaccard,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.300919,0.293202,0.308643,189,dimensionless,"includes suppression, which the runs do not have"
-sorensen,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.473527,nan,nan,189,dimensionless,"includes suppression, which the runs do not have"
-sorensen,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.459889,0.450329,0.469373,189,dimensionless,"includes suppression, which the runs do not have"
-arrival_inside_fraction,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",0.0731808,0.0683532,0.0781454,189,fraction,
-arrival_error_median,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",11.7092,11.2138,12.198,189,h,
-arrival_error_mean,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",13.4565,13.0001,13.9174,189,h,
-area_ratio,observed burned 24 h after the ignition (1891 ha),"mean over runs, bootstrap interval",2.05481,1.93734,2.17297,189,dimensionless,simulated over observed burned area
-area_ratio,observed burned 48 h after the ignition (4959 ha),"mean over runs, bootstrap interval",1.99646,1.89483,2.09958,189,dimensionless,simulated over observed burned area
-area_ratio,observed burned 48.5 h after the ignition (6699 ha),"mean over runs, bootstrap interval",1.505,1.42834,1.58257,189,dimensionless,simulated over observed burned area
-burned_area,runs inside the grid,"mean, Student-t interval",10081.8,9558.86,10604.7,189,ha,
-burned_area,all runs,mean (lower bound),10575.7,nan,nan,200,ha,includes 11 runs cut short at the grid edge: a lower bound
-runs_for_precision,"burned area, half-width <= 0.05 of the mean",count,204,nan,nan,189,runs,more runs needed
-lb_capped_cell_hours,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",5345.33,4701.47,6025.64,189,cell-h,
+jaccard,observed burned by the window end (48.5 h),consensus mask (burned in >= 0.5 of the runs),0.453351,nan,nan,189,dimensionless,
+jaccard,observed burned by the window end (48.5 h),"mean over runs, bootstrap interval",0.418108,0.409993,0.426003,189,dimensionless,
+sorensen,observed burned by the window end (48.5 h),consensus mask (burned in >= 0.5 of the runs),0.62387,nan,nan,189,dimensionless,
+sorensen,observed burned by the window end (48.5 h),"mean over runs, bootstrap interval",0.587334,0.578944,0.595423,189,dimensionless,
+jaccard,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.309886,nan,nan,189,dimensionless,"includes suppression, which the runs do not have"
+jaccard,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.300772,0.293082,0.308468,189,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),consensus mask (burned in >= 0.5 of the runs),0.47315,nan,nan,189,dimensionless,"includes suppression, which the runs do not have"
+sorensen,final MTBS perimeter (includes suppression),"mean over runs, bootstrap interval",0.45972,0.450173,0.469167,189,dimensionless,"includes suppression, which the runs do not have"
+arrival_inside_fraction,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",0.0732323,0.0684047,0.0781798,189,fraction,
+arrival_error_median,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",11.699,11.2008,12.1888,189,h,
+arrival_error_mean,308 VIIRS first detections in the window,"mean over runs, bootstrap interval",13.4517,12.9934,13.9136,189,h,
+area_ratio,observed burned 24 h after the ignition (1891 ha),"mean over runs, bootstrap interval",2.05817,1.94021,2.17737,189,dimensionless,simulated over observed burned area
+area_ratio,observed burned 48 h after the ignition (4959 ha),"mean over runs, bootstrap interval",1.99951,1.89709,2.10345,189,dimensionless,simulated over observed burned area
+area_ratio,observed burned 48.5 h after the ignition (6699 ha),"mean over runs, bootstrap interval",1.50728,1.43019,1.58565,189,dimensionless,simulated over observed burned area
+burned_area,runs inside the grid,"mean, Student-t interval",10097.1,9569.38,10624.8,189,ha,
+burned_area,all runs,mean (lower bound),10603.6,nan,nan,200,ha,includes 11 runs cut short at the grid edge: a lower bound
+runs_for_precision,"burned area, half-width <= 0.05 of the mean",count,207,nan,nan,189,runs,more runs needed
+lb_capped_cell_hours,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",5355.05,4708.11,6038.15,189,cell-h,
 runs_capped_fraction,lattice cap (WP 2.1d),"mean over runs, bootstrap interval",1,1,1,189,fraction,
-breaches,breaks (WP 2.9),"mean over runs, bootstrap interval",1370.13,1286.32,1456.49,189,breaks,
+breaches,breaks (WP 2.9),"mean over runs, bootstrap interval",1385.75,1296.25,1478.21,189,breaks,

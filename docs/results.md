@@ -37,9 +37,9 @@ The *transfer* columns run each fire with the parameter fitted on the other fire
 | | Lake, joint fit | Lake, Silverado's fit | Silverado, joint fit | Silverado, Lake's fit |
 | --- | --- | --- | --- | --- |
 | Overlap with the observed area (Jaccard, mean over runs) | 0.43 | 0.42 | 0.43 | 0.42 |
-| Simulated / observed burned area | 1.33 | 1.50 | 0.81 | 0.78 |
+| Simulated / observed burned area | 1.33 | 1.51 | 0.81 | 0.78 |
 | Median error of the arrival time at VIIRS detections | 12.7 h | 11.7 h | 16.0 h | 17.2 h |
-| Runs that reached the grid edge (of 200, left out) | 4 | 11 | 1 | 0 |
+| Runs that reached the grid edge (of 200, left out) | 4 | 11 | 2 | 0 |
 
 A parameter fitted on one fire alone scores the other fire almost as well as the joint fit
 (0.014 lower on the Lake Fire, 0.003 lower on Silverado, in paired comparisons). The settings

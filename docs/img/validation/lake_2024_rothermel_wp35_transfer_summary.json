@@ -269,8 +269,8 @@
       {
         "run": 41,
         "seed": 926865889806197249,
-        "reached_edge_s": 174546.11000185882,
-        "hours_after_ignition": 32.685030556071894
+        "reached_edge_s": 174354.864764003,
+        "hours_after_ignition": 32.63190687888972
       },
       {
         "run": 50,
@@ -293,8 +293,8 @@
       {
         "run": 85,
         "seed": 8198787493585687136,
-        "reached_edge_s": 220655.69362245928,
-        "hours_after_ignition": 45.493248228460914
+        "reached_edge_s": 220428.23043179186,
+        "hours_after_ignition": 45.430064008831074
       },
       {
         "run": 101,
@@ -323,14 +323,14 @@
       {
         "run": 159,
         "seed": 6884911965323293424,
-        "reached_edge_s": 225792.26020583394,
-        "hours_after_ignition": 46.92007227939832
+        "reached_edge_s": 199394.73727543087,
+        "hours_after_ignition": 39.58742702095302
       },
       {
         "run": 177,
         "seed": 4275987577945699740,
-        "reached_edge_s": 187378.75755453366,
-        "hours_after_ignition": 36.24965487625935
+        "reached_edge_s": 187064.84701878598,
+        "hours_after_ignition": 36.16245750521833
       }
     ]
   },
@@ -350,7 +350,7 @@
       "metric": "jaccard",
       "comparison": "observed burned by the window end (48.5 h)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.4539854925639259,
+      "value": 0.45335092860959536,
       "lower": null,
       "upper": null,
       "n_runs": 189,
@@ -361,9 +361,9 @@
       "metric": "jaccard",
       "comparison": "observed burned by the window end (48.5 h)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.4183948232210753,
-      "lower": 0.41035192595088127,
-      "upper": 0.42630412769887494,
+      "value": 0.4181082427606108,
+      "lower": 0.40999314965391026,
+      "upper": 0.4260029360857657,
       "n_runs": 189,
       "units": "dimensionless",
       "note": ""
@@ -372,7 +372,7 @@
       "metric": "sorensen",
       "comparison": "observed burned by the window end (48.5 h)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.6244704570791527,
+      "value": 0.6238698715984736,
       "lower": null,
       "upper": null,
       "n_runs": 189,
@@ -383,9 +383,9 @@
       "metric": "sorensen",
       "comparison": "observed burned by the window end (48.5 h)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.5876502536523204,
-      "lower": 0.5793633941866461,
-      "upper": 0.5956839665159632,
+      "value": 0.5873340583327797,
+      "lower": 0.5789438577581155,
+      "upper": 0.5954233777568876,
       "n_runs": 189,
       "units": "dimensionless",
       "note": ""
@@ -394,7 +394,7 @@
       "metric": "jaccard",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.31020989290447365,
+      "value": 0.3098861272064252,
       "lower": null,
       "upper": null,
       "n_runs": 189,
@@ -405,9 +405,9 @@
       "metric": "jaccard",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.3009187292519415,
-      "lower": 0.2932016021937413,
-      "upper": 0.3086429658558547,
+      "value": 0.30077163212079533,
+      "lower": 0.29308204616047,
+      "upper": 0.3084683914451822,
       "n_runs": 189,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
@@ -416,7 +416,7 @@
       "metric": "sorensen",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "consensus mask (burned in >= 0.5 of the runs)",
-      "value": 0.47352701973086203,
+      "value": 0.4731497200711863,
       "lower": null,
       "upper": null,
       "n_runs": 189,
@@ -427,9 +427,9 @@
       "metric": "sorensen",
       "comparison": "final MTBS perimeter (includes suppression)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.45988883809010844,
-      "lower": 0.4503286108579182,
-      "upper": 0.4693733335945203,
+      "value": 0.4597198757929133,
+      "lower": 0.4501730185933122,
+      "upper": 0.4691674517603774,
       "n_runs": 189,
       "units": "dimensionless",
       "note": "includes suppression, which the runs do not have"
@@ -438,9 +438,9 @@
       "metric": "arrival_inside_fraction",
       "comparison": "308 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 0.07318078746650175,
-      "lower": 0.0683531746031746,
-      "upper": 0.078145399573971,
+      "value": 0.07323232323232323,
+      "lower": 0.06840471036899608,
+      "upper": 0.07817975675118533,
       "n_runs": 189,
       "units": "fraction",
       "note": ""
@@ -449,9 +449,9 @@
       "metric": "arrival_error_median",
       "comparison": "308 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 11.70918680115991,
-      "lower": 11.21380946093364,
-      "upper": 12.197998956232503,
+      "value": 11.69897497928185,
+      "lower": 11.200845030431589,
+      "upper": 12.188752726631716,
       "n_runs": 189,
       "units": "h",
       "note": ""
@@ -460,9 +460,9 @@
       "metric": "arrival_error_mean",
       "comparison": "308 VIIRS first detections in the window",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 13.456483084609475,
-      "lower": 13.000091080293275,
-      "upper": 13.917420315965153,
+      "value": 13.451709938597805,
+      "lower": 12.993412573576444,
+      "upper": 13.913589126638596,
       "n_runs": 189,
       "units": "h",
       "note": ""
@@ -471,9 +471,9 @@
       "metric": "area_ratio",
       "comparison": "observed burned 24 h after the ignition (1891 ha)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 2.054811913287659,
-      "lower": 1.937337925654915,
-      "upper": 2.1729693843548747,
+      "value": 2.0581675596670594,
+      "lower": 1.940206426530033,
+      "upper": 2.1773651602149244,
       "n_runs": 189,
       "units": "dimensionless",
       "note": "simulated over observed burned area"
@@ -482,9 +482,9 @@
       "metric": "area_ratio",
       "comparison": "observed burned 48 h after the ignition (4959 ha)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 1.9964625800953804,
-      "lower": 1.8948344541837046,
-      "upper": 2.0995783535099846,
+      "value": 1.9995132290496913,
+      "lower": 1.8970862355694835,
+      "upper": 2.1034470398199567,
       "n_runs": 189,
       "units": "dimensionless",
       "note": "simulated over observed burned area"
@@ -493,9 +493,9 @@
       "metric": "area_ratio",
       "comparison": "observed burned 48.5 h after the ignition (6699 ha)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 1.5049969973658708,
-      "lower": 1.4283355842426542,
-      "upper": 1.5825726144839563,
+      "value": 1.5072800371462238,
+      "lower": 1.4301908872755418,
+      "upper": 1.5856530174766952,
       "n_runs": 189,
       "units": "dimensionless",
       "note": "simulated over observed burned area"
@@ -504,9 +504,9 @@
       "metric": "burned_area",
       "comparison": "runs inside the grid",
       "statistic": "mean, Student-t interval",
-      "value": 10081.794285714288,
-      "lower": 9558.856161673548,
-      "upper": 10604.732409755028,
+      "value": 10097.088095238096,
+      "lower": 9569.375896058626,
+      "upper": 10624.800294417564,
       "n_runs": 189,
       "units": "ha",
       "note": ""
@@ -515,7 +515,7 @@
       "metric": "burned_area",
       "comparison": "all runs",
       "statistic": "mean (lower bound)",
-      "value": 10575.70875,
+      "value": 10603.60065,
       "lower": null,
       "upper": null,
       "n_runs": 200,
@@ -526,7 +526,7 @@
       "metric": "runs_for_precision",
       "comparison": "burned area, half-width <= 0.05 of the mean",
       "statistic": "count",
-      "value": 204,
+      "value": 207,
       "lower": null,
       "upper": null,
       "n_runs": 189,
@@ -537,9 +537,9 @@
       "metric": "lb_capped_cell_hours",
       "comparison": "lattice cap (WP 2.1d)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 5345.329982363316,
-      "lower": 4701.469354056438,
-      "upper": 6025.640207231039,
+      "value": 5355.053174603174,
+      "lower": 4708.113946208114,
+      "upper": 6038.147277336861,
       "n_runs": 189,
       "units": "cell-h",
       "note": ""
@@ -559,9 +559,9 @@
       "metric": "breaches",
       "comparison": "breaks (WP 2.9)",
       "statistic": "mean over runs, bootstrap interval",
-      "value": 1370.126984126984,
-      "lower": 1286.3165343915343,
-      "upper": 1456.4869047619047,
+      "value": 1385.7460317460318,
+      "lower": 1296.2466931216932,
+      "upper": 1478.209126984127,
       "n_runs": 189,
       "units": "breaks",
       "note": ""
@@ -582,9 +582,9 @@
   ],
   "provenance": {
     "package_version": "0.1.0",
-    "command": "scripts/validate.py lake_2024 --calibrated configs/calibrated_silverado_2020.yaml --tag wp35_transfer --workers 3 --cache-root /home/riche/APC_524_Final/data/cache --out docs/img/validation",
+    "command": "scripts/validate.py lake_2024 --cache-root data/cache --workers 3 --out /tmp/opencode/val35 --calibrated configs/calibrated_silverado_2020.yaml --tag wp35_transfer",
     "model": {
-      "git_commit": "13fe75ff77ddcf461424e71a35ac79e44651996c",
+      "git_commit": "b254036de8860fd87c2180a0581c66fad9f1628c",
       "versions": {
         "python": "3.12.16",
         "numpy": "2.5.4",

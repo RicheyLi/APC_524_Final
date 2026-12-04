@@ -24,12 +24,13 @@ parameter sweep and WP 3.4; revised the same day with the two goals below. The e
 > - **D4: one joint calibration plus leave-one-out**, instead of one calibration per fire:
 >   `ros_multiplier` fitted on both fires at once (0.374), and on each alone (fire A 0.355, fire
 >   B 0.405) for the transfer test ([calibration.md](calibration.md), *Joint calibration*).
-> - **Headline** (200-run ensembles, [validation.md](validation.md) section 11.5): mean Jaccard
->   on fire A 0.397 -> **0.429** (48.1 h perimeter), on fire B 0.417 -> **0.426** (final
->   perimeter, in-sample, within the interval); runs at the grid edge 19 -> 4 and 24 -> 1;
+> - **Headline** (200-run ensembles, [validation.md](validation.md) section 11.5, as rerun on
+>   2026-12-04 after the fix of section 11.6): mean Jaccard
+>   on fire A 0.398 -> **0.428** (48.1 h perimeter), on fire B 0.417 -> **0.425** (final
+>   perimeter, in-sample, within the interval); runs at the grid edge 20 -> 4 and 27 -> 2;
 >   fire A's burned area 1.79 -> 1.33 times the observed; median arrival errors up by about
 >   2.5 h. Each fire's own fit, transferred, scores the other fire a little below the joint
->   fit (fire A's fit on fire B 0.423, 0.003 lower paired; fire B's on fire A 0.418, 0.014
+>   fit (fire A's fit on fire B 0.422, 0.003 lower paired; fire B's on fire A 0.418, 0.014
 >   lower) and at least as well as the WP 3.1 fit. The deficit of section 5 remains, and the 0.60 of
 >   section 4.5 (one run, fire A's first burning period only) was not reached on the 48.1 h
 >   target.
