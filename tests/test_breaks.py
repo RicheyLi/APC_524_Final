@@ -284,7 +284,7 @@ def test_lines_without_a_width_still_hold_and_lines_with_one_can_breach() -> Non
 
 
 def test_a_hook_can_build_a_line_with_a_width() -> None:
-    """Lines added during the run (WP 4.3) are held and can be breached like roads."""
+    """Lines a step hook adds during the run are held and can be breached like roads."""
 
     def build(grid: Grid, t: float, dt: float, rng: np.random.Generator) -> bool:
         if t == 0.0:

@@ -8,7 +8,7 @@
 # by Alexander (1982). Check: I = 1000 kW/m gives L = 0.0775 * 1000^0.46 = 1.86 m.
 #
 # The simulator applies it to the local, front-normal intensity (docs/plan.md section 2.2), so
-# a flank has shorter flames than the head; the crew safety limit (WP 4.3) reads that value.
+# a flank has shorter flames than the head.
 coefficient:
   value: 0.0775
   units: "m (kW/m)^-0.46"
