@@ -33,10 +33,12 @@ uses it.
 | `alexandridis` | `c2` | 0.0655-0.262 s/m | the wind direction coefficient (placeholder range: 0.5-2 times the paper's 0.131 s/m) |
 
 With both Rothermel factors at 1 the rule's output is bit-identical to an uncalibrated run.
-`ros_multiplier` is not the ensemble's random rate factor (`ensemble.ScaledRateRule`, from
-`ensemble.ros_multiplier_sigma_frac`): that one scales the directional rates only and leaves the
-intensity as it was, standing for uncertainty in the rate; the calibrated factor makes the fire
-really spread faster, so it is also more intense.
+The ensemble's random rate factor (`ensemble.ScaledRateRule`, from
+`ensemble.ros_multiplier_sigma_frac`) acts the same way: it scales the directional rates, the
+head intensity and (by its 0.46 power) the flame length, and keeps the heat per unit area, so a
+run drawn faster is also more intense. Until the fix described in
+[validation.md](validation.md) section 11.6 it scaled the rates only and dropped the heat per
+unit area, which changed the front intensities of every validation run even at a factor of 1.
 
 ```yaml
 spread:

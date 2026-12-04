@@ -948,8 +948,8 @@ summarized in section 5.
 3.1 built (branch `wp-3.1-calibration`): `wildfire_sim.calibration` and `scripts/calibrate.py`,
 settings in `configs/calibration.yaml`. The `"rothermel"` rule takes the two calibrated
 parameters through `spread.params`: `ros_multiplier` (head rate, and with it Byram's intensity
-and the flame length, as FARSITE's adjustment factors; unlike the ensemble's random rate factor,
-which leaves intensity alone) and `lb_scale` (`LB' = 1 + lb_scale (LB - 1)`, before the caps).
+and the flame length, as FARSITE's adjustment factors; the ensemble's random rate factor did not
+scale the intensity until the fix of [validation.md](validation.md) section 11.6) and `lb_scale` (`LB' = 1 + lb_scale (LB - 1)`, before the caps).
 On a synthetic observed fire with known parameters (1.5 and 1.25; 150 trials x 2 seeds) both are
 recovered within 2.5 % at head bearings 0, 13.3, 22.5 and 45 degrees and agree across bearings
 within 4.2 %; against the analytic ellipse of the same parameters, where the lattice's shape
