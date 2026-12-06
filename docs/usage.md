@@ -204,6 +204,9 @@ A failed run creates no output directory.
 
 ## From Python
 
+[`examples/basic_fire.py`](https://github.com/RicheyLi/APC_524_Final/blob/main/examples/basic_fire.py)
+is a complete script; run it with `uv run python examples/basic_fire.py`. The main calls:
+
 ```python
 from wildfire_sim import ensemble, sim, viz
 from wildfire_sim.config import load_scenario
