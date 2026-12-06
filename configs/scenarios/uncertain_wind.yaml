@@ -1,0 +1,29 @@
+# Scenario of examples/basic_fire.py. The wind and ensemble values are illustrative, not measured.
+name: uncertain_wind
+description: Flat grassland, 8 m/s wind from the west; ensemble runs vary the wind, rate of spread and ignition.
+grid:
+  kind: synthetic
+  generator: flat_uniform
+  shape: [101, 101]
+  dx: 30.0
+  fuel_model: 1
+weather:
+  series:
+    - time_s: 0
+      wind_speed: 8.0
+      wind_direction: 270.0
+spread:
+  rule: alexandridis
+  params:
+    ros_base: 0.2  # m/s, as in steady_wind.yaml
+ignition:
+  center: true
+ensemble:
+  wind_speed_sigma_frac: 0.2
+  wind_direction_sigma_deg: 20.0
+  ros_multiplier_sigma_frac: 0.15
+  ignition_jitter_cells: 1
+dt_s: 30.0
+duration_s: 7200.0
+stencil: 16
+seed: 0

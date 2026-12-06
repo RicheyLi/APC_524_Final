@@ -33,7 +33,15 @@ uv sync --extra all     # + numba, geospatial stack, pyrothermel, optuna
 
 ## Usage
 
-Run from the repository root; outputs go to `runs/` unless you pass `--out`.
+Start with the example script. It simulates a wind-driven grass fire in under a minute and writes
+an animation (`fire.gif`), an arrival-time map and a burn-probability map to `runs/basic_fire/`:
+
+```sh
+uv run python examples/basic_fire.py
+```
+
+The same model runs from the command line on any scenario file. Run from the
+repository root; outputs go to `runs/` unless you pass `--out`.
 
 ```sh
 uv run wildfire-sim --help
