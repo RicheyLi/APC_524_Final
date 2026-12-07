@@ -53,6 +53,13 @@ exceptions raised and usage examples):
 - [`fuel_bed`](api.md#wildfire_sim.spread.rothermel.fuel_bed): no-wind, no-slope Rothermel fuel bed values
 - [`surface_fire`](api.md#wildfire_sim.spread.rothermel.surface_fire): head-fire spread rate, intensity, and flame length on a grid
 
+Fully documented functions in `wildfire_sim.metrics` (parameters, return values, exceptions
+raised and a usage example):
+
+- [`jaccard`](api.md#wildfire_sim.metrics.jaccard): overlap of a simulated and an observed burned area
+- [`consensus_mask`](api.md#wildfire_sim.metrics.consensus_mask): cells burned in enough of an ensemble's runs
+- [`interval_error`](api.md#wildfire_sim.metrics.interval_error): error of a simulated arrival time against a satellite detection
+
 ## Authors
 
 wildfire-sim was written by Richey Li, Oscar Ansted and Sunny Lin (Princeton University, APC 524)

@@ -163,3 +163,18 @@ def test_intervals_cover_a_known_mean_at_the_stated_rate() -> None:
     se = math.sqrt(0.95 * 0.05 / n_rep)
     assert abs(hits / n_rep - 0.95) < 3 * se
     assert abs(paired_hits / n_rep - 0.95) < 3 * se
+
+
+def test_docstring_examples_run() -> None:
+    """The ``Examples`` sections of the module's docstrings run and print what they show.
+
+    The documented functions (``jaccard``, ``consensus_mask``, ``interval_error``) are rendered
+    into the API reference, so their examples must stay correct as the code changes.
+    """
+    import doctest
+
+    from wildfire_sim import metrics
+
+    result = doctest.testmod(metrics, optionflags=doctest.NORMALIZE_WHITESPACE, verbose=False)
+    assert result.attempted >= 1
+    assert result.failed == 0
