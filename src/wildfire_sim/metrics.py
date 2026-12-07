@@ -56,7 +56,23 @@ def burned_area_ha(result: RunResult | EnsembleResult | BoolArray, dx: float | N
 
 
 def consensus_mask(burn_probability: FloatArray, threshold: float = 0.5) -> BoolArray:
-    """Cells burned in at least ``threshold`` of the runs (section 7 uses half)."""
+    """Cells which burned in at least ``threshold`` of an ensemble's runs.
+
+    The consensus footprint of an ensemble, which is compared with the observed perimeter.
+    ``docs/plan.md`` section 7 uses half the runs, the default.
+
+    Args:
+        burn_probability: Fraction of runs in which each cell burned, shape ``(H, W)``,
+            values in [0, 1].
+        threshold: Smallest burn fraction counted as burned, in (0, 1].
+
+    Returns:
+        Boolean mask of the same shape as ``burn_probability``, True where the cell burned
+        in at least ``threshold`` of the runs.
+
+    Raises:
+        ValueError: ``threshold`` is not in (0, 1].
+    """
     if not 0 < threshold <= 1:
         raise ValueError("threshold must lie in (0, 1]")
     return np.asarray(burn_probability) >= threshold
@@ -70,7 +86,30 @@ def _masks(sim_mask: BoolArray, obs_mask: BoolArray) -> tuple[np.ndarray, np.nda
 
 
 def jaccard(sim_mask: BoolArray, obs_mask: BoolArray) -> float:
-    """``|A and B| / |A or B|``; 1.0 when both masks are empty (they agree)."""
+    """Jaccard index (intersection over union) of a simulated and an observed burned area.
+
+    ``|A and B| / |A or B|``, where A is the simulated and B the observed burned cells.
+    1.0 means the areas match exactly and 0.0 means they do not overlap.
+
+    Args:
+        sim_mask: Simulated burned cells, boolean array of shape ``(H, W)``.
+        obs_mask: Observed burned cells on the same grid, shape ``(H, W)``.
+
+    Returns:
+        The Jaccard index, in [0, 1]. It is 1.0 when both masks are empty, since they agree.
+
+    Raises:
+        ValueError: The two masks differ in shape.
+
+    Examples:
+        >>> import numpy as np
+        >>> sim = np.array([[True, True], [False, False]])
+        >>> obs = np.array([[True, False], [True, False]])
+        >>> jaccard(sim, obs)  # 1 cell in both, 3 in either
+        0.3333333333333333
+        >>> jaccard(sim, sim)
+        1.0
+    """
     a, b = _masks(sim_mask, obs_mask)
     union = int((a | b).sum())
     return 1.0 if union == 0 else int((a & b).sum()) / union
@@ -110,10 +149,27 @@ def footprint_arrival(arrival: FloatArray, row: int, col: int, half_cells: int) 
 
 
 def interval_error(t_sim: float, t_clear: float, t_detect: float, window_end_s: float) -> float:
-    """Error of one simulated arrival against the interval ``(t_clear, t_detect]``, s.
+    """Error of a simulated arrival time against a satellite detection interval from data.
 
-    ``t_sim`` NaN means not reached by ``window_end_s``: the arrival is somewhere after it, and
-    the error is the smallest consistent one, ``max(0, window_end_s - t_detect)``.
+    A VIIRS detection shows that the fire arrived after the last clear overpass
+    ``t_clear`` and no later than the detecting overpass ``t_detect``. This error is 0 when
+    the simulated arrival is inside ``(t_clear, t_detect]``, and otherwise the is th distance
+    to the nearer end of that interval.
+
+    Args:
+        t_sim: Simulated arrival time, s since ignition. NaN, or a time after
+            ``window_end_s``, means the fire did not arrive during the simulation.
+        t_clear: Time of the last overpass which saw no fire, s since ignition.
+        t_detect: Time of the overpass which detected the fire, s since ignition.
+        window_end_s: End of the simulated time window, s since ignition.
+
+    Returns:
+        The error, s, always >= 0. When the fire did not arrive, the true arrival is
+        somewhere after ``window_end_s``, so the error is the smallest one consistent with
+        that: ``max(0, window_end_s - t_detect)``.
+
+    Raises:
+        ValueError: ``t_detect`` is earlier than ``t_clear``.
     """
     if t_detect < t_clear:
         raise ValueError("t_detect must not precede t_clear")
