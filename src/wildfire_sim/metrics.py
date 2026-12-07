@@ -153,7 +153,7 @@ def interval_error(t_sim: float, t_clear: float, t_detect: float, window_end_s: 
 
     A VIIRS detection shows that the fire arrived after the last clear overpass
     ``t_clear`` and no later than the detecting overpass ``t_detect``. This error is 0 when
-    the simulated arrival is inside ``(t_clear, t_detect]``, and otherwise the is th distance
+    the simulated arrival is inside ``(t_clear, t_detect]``, and otherwise it is the distance
     to the nearer end of that interval.
 
     Args:
