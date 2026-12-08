@@ -49,10 +49,30 @@ MPH = 0.44704
 def twenty_foot_wind(wind_10m: float | FloatArray, factor: float) -> FloatArray:
     """20-ft (6.1 m) wind from the open 10 m wind: ``U_20ft = U_10m / factor``, m/s.
 
+    Weather data (HRRR, gridMET, stations) report the wind 10 m above open ground, but the
+    Rothermel wind adjustment factor (:func:`wind_adjustment_factor`) starts from the wind
+    20 ft above the vegetation. The two are related by a constant ratio (Turner and Lawson
+    1978), the first step from the 10 m wind to the midflame wind.
+
     Args:
-        wind_10m: Open wind at 10 m, m/s, >= 0.
-        factor: Ratio of the 10 m to the 20-ft wind; 1.15 (Turner and Lawson 1978, as used by
-            BehavePlus; Andrews 2012), from ``configs/rothermel.yaml``.
+        wind_10m: Open wind at 10 m, m/s, >= 0. A scalar or an array of any shape, e.g. a
+            wind speed grid of shape ``(H, W)``.
+        factor: Ratio of the 10 m to the 20-ft wind, dimensionless, > 0; 1.15 (Turner and
+            Lawson 1978, as used by BehavePlus; Andrews 2012), from ``configs/rothermel.yaml``.
+
+    Returns:
+        The 20-ft wind, m/s, float64, shaped like ``wind_10m`` (a 0-d NumPy scalar for a
+        scalar input).
+
+    Raises:
+        ValueError: ``factor`` is not > 0.
+
+    Examples:
+        >>> import numpy as np
+        >>> float(twenty_foot_wind(11.5, factor=1.15))
+        10.0
+        >>> twenty_foot_wind(np.array([0.0, 4.6, 9.2]), factor=1.15)
+        array([0., 4., 8.])
     """
     if factor <= 0:
         raise ValueError("factor must be > 0")
@@ -166,12 +186,31 @@ def length_to_breadth(effective_wind: float | FloatArray, lb_max: float = 8.0, l
     ``configs/rothermel.yaml``). ``LB = 1`` at ``U = 0``.
 
     Args:
-        effective_wind: Effective midflame wind, m/s.
-        lb_max: Cap on the ratio, >= 1.
+        effective_wind: Effective midflame wind, m/s: the midflame wind that alone would give
+            the combined wind-slope factor ``phi_e`` of :func:`combine_wind_and_slope`. A
+            scalar or an array of any shape. Negative values are treated as 0.
+        lb_max: Cap on the ratio, dimensionless, >= 1.
         lb_scale: Elongation factor ``s``, dimensionless, finite and > 0; 1 is Anderson's ratio.
 
     Returns:
-        The ratio (dimensionless), shaped like ``effective_wind``.
+        The ratio, dimensionless, float64, in ``[1, lb_max]``, shaped like ``effective_wind``
+        (a 0-d NumPy scalar for a scalar input).
+
+    Raises:
+        ValueError: ``lb_max`` is less than 1, or ``lb_scale`` is not finite and > 0.
+
+    Examples:
+        No wind keeps the fire round; a 5 m/s wind stretches it to about 3.2 times as long as
+        it is wide, and halving ``lb_scale`` halves the excess over 1:
+
+        >>> round(float(length_to_breadth(0.0)), 6)
+        1.0
+        >>> round(float(length_to_breadth(5.0)), 3)
+        3.192
+        >>> round(float(length_to_breadth(5.0, lb_scale=0.5)), 3)
+        2.096
+        >>> float(length_to_breadth(30.0))  # capped at lb_max
+        8.0
     """
     if lb_max < 1:
         raise ValueError("lb_max must be >= 1")
@@ -185,7 +224,36 @@ def length_to_breadth(effective_wind: float | FloatArray, lb_max: float = 8.0, l
 
 
 def eccentricity(lb: float | FloatArray) -> FloatArray:
-    """Eccentricity ``e = sqrt(LB^2 - 1) / LB`` of an ellipse with length-to-breadth ratio ``LB >= 1``."""
+    """Eccentricity of a fire ellipse from its length-to-breadth ratio.
+
+    For an ellipse whose major axis is ``LB`` times its minor axis,
+
+    .. math:: e = \\frac{\\sqrt{LB^2 - 1}}{LB}
+
+    0 for a circle and approaching 1 as the ellipse stretches. It sets how the spread rate
+    falls off away from the head, ``R(theta) = R_head (1 - e) / (1 - e cos theta)`` with the
+    ignition at the rear focus (Anderson 1983), as used by :func:`directional_rates`.
+
+    Args:
+        lb: Length-to-breadth ratio, dimensionless, >= 1 (e.g. from
+            :func:`length_to_breadth`). A scalar or an array of any shape.
+
+    Returns:
+        The eccentricity, dimensionless, float64, in [0, 1), shaped like ``lb`` (a 0-d NumPy
+        scalar for a scalar input).
+
+    Raises:
+        ValueError: Any element of ``lb`` is less than 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> float(eccentricity(1.0))  # a circle
+        0.0
+        >>> float(eccentricity(2.0))  # sqrt(3) / 2
+        0.8660254037844386
+        >>> eccentricity(np.array([1.0, 2.0]))
+        array([0.       , 0.8660254])
+    """
     lb = np.asarray(lb, dtype=np.float64)
     if np.any(lb < 1):
         raise ValueError("lb must be >= 1")
