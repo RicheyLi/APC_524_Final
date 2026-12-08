@@ -60,6 +60,13 @@ raised and a usage example):
 - [`consensus_mask`](api.md#wildfire_sim.metrics.consensus_mask): cells burned in enough of an ensemble's runs
 - [`interval_error`](api.md#wildfire_sim.metrics.interval_error): error of a simulated arrival time against a satellite detection
 
+Fully documented functions in `wildfire_sim.spread.ellipse` (parameters, return values,
+exceptions raised and usage examples):
+
+- [`twenty_foot_wind`](api.md#wildfire_sim.spread.ellipse.twenty_foot_wind): 20-ft wind from the 10 m wind of weather data
+- [`length_to_breadth`](api.md#wildfire_sim.spread.ellipse.length_to_breadth): shape of the fire ellipse from the effective midflame wind
+- [`eccentricity`](api.md#wildfire_sim.spread.ellipse.eccentricity): eccentricity of the fire ellipse from its length-to-breadth ratio
+
 ## Authors
 
 wildfire-sim was written by Richey Li, Oscar Ansted and Sunny Lin (Princeton University, APC 524)

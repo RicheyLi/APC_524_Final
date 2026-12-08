@@ -538,3 +538,29 @@ def test_calibration_factors_default_to_one_and_come_from_spread_params() -> Non
             RothermelRule(ros_multiplier=bad)
         with pytest.raises(ValueError, match="lb_scale"):
             RothermelRule(lb_scale=bad)
+
+
+def test_ellipse_docstring_examples_run() -> None:
+    """The usage examples in the module's docstrings (e.g. ``length_to_breadth``) are correct."""
+    import doctest
+
+    from wildfire_sim.spread import ellipse
+
+    result = doctest.testmod(ellipse, optionflags=doctest.NORMALIZE_WHITESPACE, verbose=False)
+    assert result.attempted >= 10
+    assert result.failed == 0
+
+
+def test_documented_errors_are_raised() -> None:
+    """Each ``Raises:`` entry of ``twenty_foot_wind``, ``length_to_breadth`` and ``eccentricity`` holds."""
+    for bad in (0.0, -1.15):
+        with pytest.raises(ValueError, match="factor"):
+            twenty_foot_wind(5.0, bad)
+    with pytest.raises(ValueError, match="lb_max"):
+        length_to_breadth(5.0, lb_max=0.9)
+    for bad in (0.0, -1.0, math.nan, math.inf):
+        with pytest.raises(ValueError, match="lb_scale"):
+            length_to_breadth(5.0, lb_scale=bad)
+    with pytest.raises(ValueError, match="lb"):
+        eccentricity(np.array([1.0, 0.99]))
+    assert float(length_to_breadth(-3.0)) == 1.0  # negative winds count as calm
