@@ -7,6 +7,23 @@ the current directory, and outputs go to `runs/` (git-ignored) unless you pass `
 `uv run wildfire-sim --help` lists the commands, and `uv run wildfire-sim COMMAND --help`
 shows each command's options with their units and defaults.
 
+## A complex example
+
+[`examples/mixed_landscape.py`](https://github.com/RicheyLi/APC_524_Final/blob/main/examples/mixed_landscape.py)
+burns a landscape with every cell type the model knows: grass, grass-shrub, chaparral, timber, a
+town, water, a highway, rock, and narrow breaks (a stream, a dirt track and a county road). Over
+30 hours the weather goes from a hot, dry afternoon through a wind shift and a humid night, when
+the fire stalls, to a second dry and windy day.
+
+```sh
+uv run python examples/mixed_landscape.py
+```
+
+It writes `landscape.png`, `weather.png`, `progression.png`, `summary_by_type.csv` and the usual run
+files to `runs/mixed_landscape/`. The weather and the landscape are invented for illustration. The
+scenario, `configs/scenarios/mixed_landscape.yaml`, loads its grid from a file the script writes, so
+run the script once (`--grid-only` is enough) before using the scenario with `wildfire-sim run`.
+
 ## Scenario files
 
 A scenario names the grid, the weather, the spread rule and the ignition. Units are SI (m, s,

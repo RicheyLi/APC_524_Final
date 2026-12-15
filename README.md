@@ -40,6 +40,9 @@ an animation (`fire.gif`), an arrival-time map and a burn-probability map to `ru
 uv run python examples/basic_fire.py
 ```
 
+`examples/mixed_landscape.py` is a larger one: a 30-hour fire through grass, shrub, timber and a town,
+around water, rock and roads, under changing wind and fuel moisture.
+
 The same model runs from the command line on any scenario file. Run from the
 repository root; outputs go to `runs/` unless you pass `--out`.
 

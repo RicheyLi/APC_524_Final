@@ -1,0 +1,64 @@
+# Scenario of examples/mixed_landscape.py: every cell type the model knows (grass, grass-shrub, chaparral,
+# timber, town, water, highway, rock, and narrow breaks), burned through a day and a half of changing weather.
+#
+# The grid comes from a file that the example script writes; run one of these first, from the repository root:
+#   uv run python examples/mixed_landscape.py              (writes the grid, runs, and draws every figure)
+#   uv run python examples/mixed_landscape.py --grid-only  (writes the grid only)
+#
+# The weather is illustrative, not measured: a hot, dry afternoon, a wind shift with a cold front in the
+# evening, a calm and humid night, and a second dry, windy day. moisture_1h and moisture_10h are not
+# free choices: they are wildfire_sim.spread.moisture.dead_fuel_moisture (Cohen & Deeming 1985) of each
+# point's temperature and humidity, with the sky code given in the comment (none at night), rounded to 0.001.
+# tests/test_examples.py checks this.
+name: mixed_landscape
+description: Grass, shrub, timber, town, water and roads on hilly ground; hot afternoon, front, humid night, windy second day.
+grid:
+  kind: cached
+  path: data/cache/mixed_landscape/grid.npz
+weather:
+  series:
+    # 10:00 local time: light west wind, clear (sky 0)
+    - {time_s: 0, wind_speed: 3.0, wind_direction: 270.0, temperature_c: 24.0, relative_humidity: 0.35,
+       moisture_1h: 0.051, moisture_10h: 0.063, moisture_100h: 0.08}
+    # 12:00: warming and drying (sky 0)
+    - {time_s: 7200, wind_speed: 5.0, wind_direction: 280.0, temperature_c: 30.0, relative_humidity: 0.22,
+       moisture_1h: 0.033, moisture_10h: 0.041, moisture_100h: 0.08}
+    # 14:00: hottest and driest hours, wind rising (sky 0)
+    - {time_s: 14400, wind_speed: 8.0, wind_direction: 260.0, temperature_c: 34.0, relative_humidity: 0.14,
+       moisture_1h: 0.022, moisture_10h: 0.028, moisture_100h: 0.07}
+    # 16:00: strong southwest wind ahead of the front (sky 0)
+    - {time_s: 21600, wind_speed: 11.0, wind_direction: 230.0, temperature_c: 35.0, relative_humidity: 0.12,
+       moisture_1h: 0.020, moisture_10h: 0.025, moisture_100h: 0.07}
+    # 18:00: the front passes, the wind shifts to the northwest (sky 1, scattered clouds)
+    - {time_s: 28800, wind_speed: 9.0, wind_direction: 315.0, temperature_c: 27.0, relative_humidity: 0.28,
+       moisture_1h: 0.046, moisture_10h: 0.057, moisture_100h: 0.07}
+    # 20:00: evening, wind easing (no sky code at night)
+    - {time_s: 36000, wind_speed: 5.0, wind_direction: 340.0, temperature_c: 20.0, relative_humidity: 0.50,
+       moisture_1h: 0.099, moisture_10h: 0.123, moisture_100h: 0.08}
+    # 22:00: humid; grass is at its moisture of extinction (15 %)
+    - {time_s: 43200, wind_speed: 2.0, wind_direction: 350.0, temperature_c: 15.0, relative_humidity: 0.75,
+       moisture_1h: 0.150, moisture_10h: 0.187, moisture_100h: 0.09}
+    # 00:00: fog; grass and shrub cannot spread and wait as dormant sources (configs/holdover.yaml)
+    - {time_s: 50400, wind_speed: 1.0, wind_direction: 0.0, temperature_c: 12.0, relative_humidity: 0.92,
+       moisture_1h: 0.226, moisture_10h: 0.281, moisture_100h: 0.10}
+    # 08:00: light northeast breeze; the sun dries the fuel and the fire resumes (sky 0)
+    - {time_s: 79200, wind_speed: 3.0, wind_direction: 60.0, temperature_c: 18.0, relative_humidity: 0.55,
+       moisture_1h: 0.077, moisture_10h: 0.096, moisture_100h: 0.10}
+    # 10:00: the wind turns southwest and freshens (sky 0)
+    - {time_s: 86400, wind_speed: 7.0, wind_direction: 240.0, temperature_c: 26.0, relative_humidity: 0.25,
+       moisture_1h: 0.038, moisture_10h: 0.047, moisture_100h: 0.09}
+    # 13:00: west wind, hotter and drier (sky 0)
+    - {time_s: 97200, wind_speed: 9.0, wind_direction: 265.0, temperature_c: 32.0, relative_humidity: 0.15,
+       moisture_1h: 0.024, moisture_10h: 0.030, moisture_100h: 0.08}
+spread:
+  rule: rothermel
+  params:
+    ros_multiplier: 0.374  # fitted on two real fires, configs/calibrated_joint.yaml
+    lb_scale: 1.0
+ignition:
+  cells: [[92, 42]]  # grassland west of the dirt track
+start_time_utc: "2025-08-12T10:00:00-07:00"  # a made-up date; gives the figures a clock time
+dt_s: 60.0
+duration_s: 108000.0  # 30 h
+stencil: 16
+seed: 0

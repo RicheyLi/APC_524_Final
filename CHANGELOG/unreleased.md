@@ -4,6 +4,7 @@ These are the changes that will go out in the next release.
 
 ## Added
 
+- `examples/mixed_landscape.py` with `configs/scenarios/mixed_landscape.yaml`: a 30 h Rothermel fire over every cell type (grass, shrub, timber, town, water, highway, rock, narrow breaks) under changing wind, humidity and fuel moisture, with landscape, weather and progression figures. The script writes the scenario's grid file, so no frozen module changes.
 - Full docstrings (parameters, return values, exceptions, usage examples run as a test) for `spread.ellipse.twenty_foot_wind`, `spread.ellipse.length_to_breadth` and `spread.ellipse.eccentricity`, linked from the docs home page, with tests of each documented error.
 - Full docstrings (parameters, return values, exceptions, a usage example run as a test) for `metrics.jaccard`, `metrics.consensus_mask` and `metrics.interval_error`, linked from the docs home page. The documentation workflow now also builds the site, with `--strict`, on pull requests (deploying only from `main`).
 - `examples/basic_fire.py`: a runnable example on the core install (one run animated, arrival-time map, ensemble burn-probability map) with its scenario `configs/scenarios/uncertain_wind.yaml`, linked from the README and `docs/usage.md`.
